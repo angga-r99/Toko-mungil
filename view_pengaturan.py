@@ -495,14 +495,8 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         else:
             show_snack(page, f"Gagal export database: {info}", "#d9534f")
 
-    def _on_import_picked(e):
-        if not e.files:
-            show_snack(page, "Import dibatalkan — tidak ada file yang dipilih.", "#6c757d")
-            return
-        path_terpilih = e.files[0].path
-        if not path_terpilih:
-            show_snack(page, "Import dibatalkan — path file tidak terbaca.", "#d9534f")
-            return
+    def _konfirmasi_import(path_terpilih):
+        """Dialog konfirmasi sebelum database saat ini diganti file pilihan."""
 
         def eksekusi(dlg2):
             try:
@@ -536,8 +530,86 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         )
         buka_dialog(page, dlg2)
 
-    file_picker_db = ft.FilePicker(on_result=_on_import_picked)
-    page.overlay.append(file_picker_db)
+    def import_database_ui(e):
+        """Pilih file backup .db dari folder TukuBuku/Database/ untuk di-import.
+
+        FilePicker tidak dipakai: kontrol itu tidak dikenali client Flet di
+        APK ini ("Unknown control: FilePicker"), sehingga daftar backup
+        ditampilkan langsung dari folder export.
+        """
+        folder = get_storage_dir("Database")
+        daftar = []
+        try:
+            if os.path.isdir(folder):
+                daftar = sorted(
+                    [f for f in os.listdir(folder) if f.lower().endswith(".db")],
+                    reverse=True,
+                )
+        except Exception:
+            daftar = []
+
+        f_path_manual = ft.TextField(
+            label="Atau ketik path file .db lengkap",
+            hint_text="/storage/emulated/0/TukuBuku/Database/BukuTuku_backup_....db",
+        )
+
+        def pilih_manual(ev):
+            path_terpilih = (f_path_manual.value or "").strip()
+            if not path_terpilih:
+                show_snack(page, "Isi dulu path file .db yang mau di-import.", "#d9534f")
+                return
+            tutup_dialog(page, dlg)
+            _konfirmasi_import(path_terpilih)
+
+        def pilih_file(path_file):
+            def _pilih(ev):
+                tutup_dialog(page, dlg)
+                _konfirmasi_import(path_file)
+            return _pilih
+
+        isi = [
+            ft.Text(
+                "Pilih file backup dari folder TukuBuku/Database/:",
+                size=13,
+            ),
+        ]
+        if daftar:
+            for nama in daftar:
+                isi.append(
+                    ft.TextButton(
+                        nama,
+                        on_click=pilih_file(os.path.join(folder, nama)),
+                    )
+                )
+        else:
+            isi.append(
+                ft.Text(
+                    "Belum ada file backup .db di folder TukuBuku/Database/. "
+                    "Export database dulu, atau ketik path file di bawah.",
+                    size=13,
+                    color="#6c757d",
+                )
+            )
+        isi.append(ft.Divider(height=4))
+        isi.append(f_path_manual)
+        isi.append(
+            ft.Button(
+                "Import dari Path di Atas",
+                bgcolor="#198754",
+                color=ft.Colors.WHITE,
+                on_click=pilih_manual,
+            )
+        )
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Import Database"),
+            content=ft.Column(isi, spacing=8, tight=True, scroll=ft.ScrollMode.AUTO),
+            actions=[
+                ft.TextButton("Tutup", on_click=lambda ev: tutup_dialog(page, dlg)),
+            ],
+        )
+        buka_dialog(page, dlg)
 
     def hapus_database(e):
         def eksekusi(dlg2):
@@ -658,9 +730,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                                         bgcolor="#198754",
                                         color=ft.Colors.WHITE,
                                         expand=True,
-                                        on_click=lambda e: file_picker_db.pick_files(
-                                            allow_multiple=False, allowed_extensions=["db"]
-                                        ),
+                                        on_click=import_database_ui,
                                     ),
                                 ],
                             ),
