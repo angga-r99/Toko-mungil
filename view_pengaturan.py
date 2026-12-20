@@ -25,18 +25,14 @@ def _is_android() -> bool:
     return "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop")
 
 
-def _list_bluetooth_devices_android():
-    """Bluetooth RFCOMM langsung tidak tersedia pada build APK Flet ini."""
-    if not _is_android():
-        return False, [], "Bukan perangkat Android."
-    return (
-        False,
-        [],
-        "Scan Bluetooth langsung tidak tersedia di APK Flet ini. Gunakan TCP/IP atau isi MAC/Nama manual.",
-    )
+# Scan Bluetooth langsung tidak bisa dilakukan dari APK Flet (tanpa jnius).
+# Jalur Bluetooth di BukuTuku memakai aplikasi perantara RawBT (gratis,
+# Play Store): BukuTuku mengirim payload ESC/POS ke RawBT lewat intent
+# link, RawBT yang mencetak ke printer Bluetooth yang sudah dipairing.
+# Pairing printer dilakukan di Pengaturan Bluetooth Android.
 
 
-def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, paper_mm: int) -> tuple[bool, str]:
+def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, paper_mm: int, page=None) -> tuple[bool, str]:
     lebar = 32 if paper_mm == 58 else 48
     toko = _get_setting("store_name", "TOKO SERBA ADA")
     teks = (
@@ -63,7 +59,23 @@ def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, pape
     if mode == "usb":
         return False, "Test print USB belum didukung pada build APK Flet ini."
 
-    return False, "Test print Bluetooth tidak tersedia pada APK Flet ini. Gunakan jalur TCP/IP."
+    if mode == "bluetooth":
+        if page is None:
+            return False, "Test print Bluetooth butuh halaman aktif."
+        import base64
+
+        b64 = base64.b64encode(payload).decode("ascii")
+        url = f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
+        fn = getattr(page, "launch_url", None)
+        if not callable(fn):
+            return False, "Tidak bisa membuka RawBT di perangkat ini."
+        try:
+            fn(url)
+        except Exception as ex:
+            return False, f"Gagal membuka RawBT: {ex}. Pastikan RawBT terpasang dari Play Store."
+        return True, "Test print dikirim ke RawBT — pilih printer Bluetooth di RawBT bila diminta."
+
+    return False, "Mode printer belum didukung pada build ini."
 
 
 def build_view_pengaturan(page: ft.Page, on_data_changed=None):
@@ -132,7 +144,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     )
 
     lbl_bt_info = ft.Text(
-        "Scan Bluetooth tidak tersedia di APK Flet ini; gunakan TCP/IP untuk cetak langsung.",
+        "Bluetooth dicetak lewat aplikasi RawBT (gratis, Play Store). Pairing printer di Pengaturan Bluetooth Android.",
         size=12,
         color="#6c757d",
     )
@@ -172,9 +184,96 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
 
     def muat_perangkat_bluetooth(request_if_off: bool = False):
         list_bt_devices.controls.clear()
-        _ok, _devices, msg = _list_bluetooth_devices_android()
-        lbl_bt_info.value = msg
+        nama_tersimpan = (f_bt_name.value or state["name"]).strip()
+        mac_tersimpan = (f_bt_mac.value or state["mac"]).strip().upper()
+        if nama_tersimpan or mac_tersimpan:
+            lbl_bt_info.value = (
+                "Printer Bluetooth terpilih tersimpan di bawah. Pairing dilakukan di "
+                "Pengaturan Bluetooth Android; pencetakan lewat aplikasi RawBT."
+            )
+            list_bt_devices.controls.append(
+                ft.Container(
+                    bgcolor="#EAF7EE",
+                    border_radius=8,
+                    padding=10,
+                    border=ft.Border.all(1, "#198754"),
+                    content=ft.Row(
+                        spacing=8,
+                        controls=[
+                            ft.Icon(ft.Icons.CHECK_CIRCLE, color="#198754"),
+                            ft.Column(
+                                spacing=1,
+                                expand=True,
+                                controls=[
+                                    ft.Text(nama_tersimpan or "(tanpa nama)", weight=ft.FontWeight.W_600, size=13),
+                                    ft.Text(mac_tersimpan or "-", size=12, color="#495057"),
+                                    ft.Text("Printer terpilih", size=11, color="#198754"),
+                                ],
+                            ),
+                        ],
+                    ),
+                )
+            )
+        else:
+            lbl_bt_info.value = (
+                "Belum ada printer Bluetooth dipilih. Pairing printer di Pengaturan "
+                "Bluetooth Android, lalu isi nama/MAC di bawah — atau biarkan RawBT "
+                "memilih printer saat mencetak."
+            )
         lbl_bt_info.color = "#6c757d"
+
+        def _buka_bt_settings(ev):
+            url = "intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end"
+            fn = getattr(page, "launch_url", None)
+            if callable(fn):
+                try:
+                    fn(url)
+                    return
+                except Exception:
+                    pass
+            show_snack(page, "Buka manual: Pengaturan > Bluetooth di HP.", "#1F538D")
+
+        def _buka_playstore_rawbt(ev):
+            url = "https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter"
+            fn = getattr(page, "launch_url", None)
+            if callable(fn):
+                try:
+                    fn(url)
+                    return
+                except Exception:
+                    pass
+            show_snack(page, "Cari 'RawBT' di Play Store.", "#1F538D")
+
+        list_bt_devices.controls.extend([
+            ft.Row(
+                spacing=8,
+                controls=[
+                    ft.Button(
+                        "Buka Pengaturan Bluetooth",
+                        icon=ft.Icons.BLUETOOTH,
+                        bgcolor="#1F538D",
+                        color=ft.Colors.WHITE,
+                        expand=True,
+                        on_click=_buka_bt_settings,
+                    ),
+                    ft.Button(
+                        "Pasang RawBT",
+                        icon=ft.Icons.DOWNLOAD,
+                        bgcolor="#198754",
+                        color=ft.Colors.WHITE,
+                        expand=True,
+                        on_click=_buka_playstore_rawbt,
+                    ),
+                ],
+            ),
+            ft.Text(
+                "RawBT adalah aplikasi perantara gratis: BukuTuku mengirim nota ke RawBT, "
+                "RawBT yang mencetak ke printer Bluetooth yang sudah dipairing.",
+                size=11,
+                color="#6c757d",
+                italic=True,
+            ),
+        ])
         page.update()
 
     def pilih_mode_printer(mode: str):
@@ -235,6 +334,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             ip=(f_printer_ip.value or "").strip(),
             port=port_val,
             paper_mm=state["paper"],
+            page=page,
         )
         show_snack(page, msg, "#198754" if ok else "#d9534f")
 

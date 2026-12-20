@@ -286,7 +286,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             sock.sendall(payload)
 
     def cetak_nota_transaksi(
-        no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None
+        no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None, page=None
     ):
         nota_text = _susun_teks_nota(
             no_struk,
@@ -299,6 +299,28 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             include_printer=True,
         )
         escpos_payload = b"\x1b\x40" + nota_text.encode("utf-8", errors="replace") + b"\n\n\n\x1d\x56\x00"
+
+        mode_printer = (database.get_setting("printer_mode", "tcp") or "tcp").strip().lower()
+
+        # 0. Bluetooth: kirim payload ESC/POS ke aplikasi RawBT (gratis,
+        # Play Store) lewat intent link. RawBT yang mencetak ke printer
+        # Bluetooth yang sudah dipairing. Scan Bluetooth langsung tidak
+        # bisa dilakukan dari APK Flet (tanpa jnius).
+        if mode_printer == "bluetooth":
+            if page is None:
+                return False, "Cetak Bluetooth butuh halaman aktif. Gunakan tombol Cetak Nota di dialog hasil."
+            import base64
+
+            b64 = base64.b64encode(escpos_payload).decode("ascii")
+            rawbt_url = f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
+            fn = getattr(page, "launch_url", None)
+            if not callable(fn):
+                return False, "Tidak bisa membuka RawBT di perangkat ini."
+            try:
+                fn(rawbt_url)
+            except Exception as ex:
+                return False, f"Gagal membuka RawBT: {ex}. Pastikan RawBT terpasang dari Play Store."
+            return True, "Nota dikirim ke RawBT — pilih printer Bluetooth di RawBT bila diminta."
 
         printer_ip = (database.get_setting("printer_ip", "") or "").strip()
         printer_port_raw = (database.get_setting("printer_port", "9100") or "9100").strip()
@@ -339,11 +361,11 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             except Exception as ex:
                 return False, f"Gagal mencetak: tidak ada printer terhubung/aktif ({ex})."
 
-        # 3. Android APK Flet: cetak Bluetooth RFCOMM via jnius tidak tersedia
+        # 3. Android APK Flet: tidak ada jalur cetak lain yang cocok.
         if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
             return (
                 False,
-                "Cetak Bluetooth langsung tidak tersedia di APK Flet ini. Gunakan printer TCP/IP di Setting.",
+                "Tidak ada printer terhubung. Periksa jalur printer di Setting (TCP/IP atau Bluetooth via RawBT).",
             )
 
         return False, "Gagal mencetak: tidak ada printer terhubung."
@@ -514,7 +536,17 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         nama_cust = cust_snapshot.get("nama") or "Umum"
         wa_cust = cust_snapshot.get("no_wa") or ""
         wa_digits = _bersihkan_wa(wa_cust)
-        has_customer = cust_snapshot.get("id") is not None and bool(nama_cust) and nama_cust != "Umum"
+
+        # Nomor WA bisa diisi/diubah manual di dialog ini — berguna untuk
+        # pembeli umum atau pelanggan yang nomornya belum tersimpan.
+        f_wa_manual = ft.TextField(
+            label="Nomor WA penerima",
+            hint_text="Contoh: 081234567890",
+            value=wa_cust,
+            keyboard_type=ft.KeyboardType.PHONE,
+            bgcolor=ft.Colors.WHITE,
+            dense=True,
+        )
 
         info_cust = f"Pelanggan: {nama_cust}" + (f" ({wa_cust})" if wa_cust else "")
 
@@ -545,7 +577,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
         def cetak_ulang(ev):
             ok, msg = cetak_nota_transaksi(
-                no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
+                no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot, page=page
             )
             lbl_info_cetak.color = "#198754" if ok else "#d9534f"
             lbl_info_cetak.value = msg
@@ -581,8 +613,9 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             return False, copied
 
         def kirim_nota_wa(ev):
-            if not wa_digits:
-                msg = "Nomor WA pelanggan belum diisi di database."
+            nomor_tujuan = _bersihkan_wa(f_wa_manual.value or wa_cust)
+            if not nomor_tujuan:
+                msg = "Masukkan nomor WA pelanggan dulu."
                 lbl_info_cetak.color = "#d9534f"
                 lbl_info_cetak.value = msg
                 show_snack(page, msg, "#d9534f")
@@ -595,23 +628,24 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
             async def _run():
                 try:
-                    launched, copied = await _buka_url_wa(wa_digits, pesan)
+                    launched, copied = await _buka_url_wa(nomor_tujuan, pesan)
                     if launched:
+                        tampil_nomor = f_wa_manual.value or wa_cust
                         msg = (
-                            f"Membuka WhatsApp ke {wa_cust} (teks nota juga disalin)."
+                            f"Membuka WhatsApp ke {tampil_nomor} (teks nota juga disalin)."
                             if copied
-                            else f"Membuka WhatsApp ke {wa_cust}..."
+                            else f"Membuka WhatsApp ke {tampil_nomor}..."
                         )
                         lbl_info_cetak.color = "#198754"
                         lbl_info_cetak.value = msg
                         show_snack(page, msg, "#198754")
                     elif copied:
-                        msg = f"Teks nota disalin ke clipboard. Buka wa.me/{wa_digits} untuk mengirim."
+                        msg = f"Teks nota disalin ke clipboard. Buka wa.me/{nomor_tujuan} untuk mengirim."
                         lbl_info_cetak.color = "#1F538D"
                         lbl_info_cetak.value = msg
                         show_snack(page, msg, "#1F538D")
                     else:
-                        msg = f"Buka manual: https://wa.me/{wa_digits}"
+                        msg = f"Buka manual: https://wa.me/{nomor_tujuan}"
                         lbl_info_cetak.color = "#d9534f"
                         lbl_info_cetak.value = msg
                         show_snack(page, msg, "#d9534f")
@@ -631,17 +665,15 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 show_snack(page, msg, "#1F538D")
                 dlg_hasil.update()
 
-        actions_list = []
-        if has_customer and wa_digits:
-            actions_list.append(
-                ft.Button(
-                    "Kirim WA",
-                    icon=ft.Icons.CHAT,
-                    bgcolor="#198754",
-                    color=ft.Colors.WHITE,
-                    on_click=kirim_nota_wa,
-                )
+        actions_list = [
+            ft.Button(
+                "Kirim WA",
+                icon=ft.Icons.CHAT,
+                bgcolor="#198754",
+                color=ft.Colors.WHITE,
+                on_click=kirim_nota_wa,
             )
+        ]
         actions_list.extend([
             ft.OutlinedButton(
                 "Cetak Nota",
@@ -677,6 +709,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                         size=12,
                         color="#495057",
                     ),
+                    f_wa_manual,
                     ft.Divider(height=6),
                     *item_rows,
                     ft.Divider(height=6),
@@ -743,7 +776,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 cetak_ok = True
                 if auto_print:
                     cetak_ok, status_cetak = cetak_nota_transaksi(
-                        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
+                        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot, page=page
                     )
                     if not cetak_ok:
                         show_snack(page, status_cetak, "#d9534f")

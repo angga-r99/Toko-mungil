@@ -149,14 +149,20 @@ def build_view_pelanggan(page: ft.Page, on_data_changed=None):
 
                 aksi_controls = []
                 if wa_digits:
+                    def _buka_wa(ev, num=wa_digits):
+                        url = f"https://wa.me/{num}"
+                        fn = getattr(page, "launch_url", None)
+                        if callable(fn):
+                            fn(url)
+                        else:
+                            show_snack(page, f"Buka manual: {url}", "#1F538D")
+
                     aksi_controls.append(
                         ft.IconButton(
                             icon=ft.Icons.CHAT,
                             icon_color="#198754",
-                            tooltip="Tautan WA",
-                            on_click=lambda ev, num=wa_digits: show_snack(
-                                page, f"Tautan WA: https://wa.me/{num}"
-                            ),
+                            tooltip="Buka chat WA",
+                            on_click=_buka_wa,
                         )
                     )
                 aksi_controls.extend([
