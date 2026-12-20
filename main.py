@@ -20,6 +20,14 @@ TAB_TITLES = [
 ]
 
 
+def _unpack_view(builder_result):
+    if isinstance(builder_result, tuple):
+        view = builder_result[0]
+        refresh = builder_result[1] if len(builder_result) > 1 else None
+        return view, refresh
+    return builder_result, None
+
+
 def main(page: ft.Page):
     database.init_db()
     database.seed_dummy_data()
@@ -33,15 +41,29 @@ def main(page: ft.Page):
 
     def on_data_changed():
         for fn in refresh_callbacks:
-            fn()
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    pass
 
-    view_kasir, refresh_kasir = build_view_kasir(page, on_data_changed=on_data_changed)
-    view_stok, refresh_stok = build_view_stok(page, on_data_changed=on_data_changed)
-    view_kas, refresh_kas = build_view_kas(page)
-    view_riwayat, refresh_riwayat = build_view_riwayat(page, on_data_changed=on_data_changed)
-    view_laporan, refresh_laporan = build_view_laporan(page)
-    view_pelanggan, refresh_pelanggan = build_view_pelanggan(page, on_data_changed=on_data_changed)
-    view_pengaturan = build_view_pengaturan(page, on_data_changed=on_data_changed)
+    view_kasir, refresh_kasir = _unpack_view(
+        build_view_kasir(page, on_data_changed=on_data_changed)
+    )
+    view_stok, refresh_stok = _unpack_view(
+        build_view_stok(page, on_data_changed=on_data_changed)
+    )
+    view_kas, refresh_kas = _unpack_view(build_view_kas(page))
+    view_riwayat, refresh_riwayat = _unpack_view(
+        build_view_riwayat(page, on_data_changed=on_data_changed)
+    )
+    view_laporan, refresh_laporan = _unpack_view(build_view_laporan(page))
+    view_pelanggan, refresh_pelanggan = _unpack_view(
+        build_view_pelanggan(page, on_data_changed=on_data_changed)
+    )
+    view_pengaturan, refresh_pengaturan = _unpack_view(
+        build_view_pengaturan(page, on_data_changed=on_data_changed)
+    )
 
     refresh_callbacks.extend(
         [
@@ -51,6 +73,7 @@ def main(page: ft.Page):
             refresh_riwayat,
             refresh_laporan,
             refresh_pelanggan,
+            refresh_pengaturan,
         ]
     )
 
@@ -71,24 +94,35 @@ def main(page: ft.Page):
         idx = e.control.selected_index
         appbar_title.value = TAB_TITLES[idx]
         if idx == 0:
-            refresh_kasir()
+            if callable(refresh_kasir):
+                refresh_kasir()
             body.content = view_kasir
         elif idx == 1:
-            refresh_stok(refresh_ecer_too=True)
+            if callable(refresh_stok):
+                try:
+                    refresh_stok(refresh_ecer_too=True)
+                except TypeError:
+                    refresh_stok()
             body.content = view_stok
         elif idx == 2:
-            refresh_kas()
+            if callable(refresh_kas):
+                refresh_kas()
             body.content = view_kas
         elif idx == 3:
-            refresh_riwayat()
+            if callable(refresh_riwayat):
+                refresh_riwayat()
             body.content = view_riwayat
         elif idx == 4:
-            refresh_laporan()
+            if callable(refresh_laporan):
+                refresh_laporan()
             body.content = view_laporan
         elif idx == 5:
-            refresh_pelanggan()
+            if callable(refresh_pelanggan):
+                refresh_pelanggan()
             body.content = view_pelanggan
         elif idx == 6:
+            if callable(refresh_pengaturan):
+                refresh_pengaturan()
             body.content = view_pengaturan
         page.update()
 
