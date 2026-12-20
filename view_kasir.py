@@ -339,7 +339,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             except Exception as ex:
                 return False, f"Gagal mencetak: tidak ada printer terhubung/aktif ({ex})."
 
-        # 3. Android: coba bridge Bluetooth/SPP (jnius) jika tersedia; jika tidak ada, GAGAL (tidak simpan file)
+        # 3. Android: coba bridge Bluetooth/SPP (jnius) jika tersedia; jika tidak ada, GAGAL
         if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
             try:
                 from jnius import autoclass  # type: ignore
@@ -350,6 +350,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 if adapter is None or not adapter.isEnabled():
                     return False, "Gagal mencetak: Bluetooth/printer tidak aktif."
 
+                target_mac = (database.get_setting("printer_mac", "") or "").strip().upper()
                 target_name = (database.get_setting("printer_name", "") or "").strip().lower()
                 bonded = adapter.getBondedDevices()
                 device = None
@@ -357,8 +358,12 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                     it = bonded.iterator()
                     while it.hasNext():
                         dev = it.next()
+                        dev_mac = (dev.getAddress() or "").strip().upper()
                         dev_name = (dev.getName() or "").strip()
-                        if not target_name or target_name in dev_name.lower():
+                        if target_mac and dev_mac == target_mac:
+                            device = dev
+                            break
+                        if not target_mac and target_name and target_name in dev_name.lower():
                             device = dev
                             break
 
@@ -584,30 +589,12 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             show_snack(page, msg, "#198754" if ok else "#d9534f")
             dlg_hasil.update()
 
-        async def _buka_url_wa(url: str):
-            for attr in ("launch_url", "launch_url_async"):
-                fn = getattr(page, attr, None)
-                if callable(fn):
-                    res = fn(url)
-                    if inspect.isawaitable(res):
-                        await res
-                    return
+        async def _buka_url_wa(digits: str, pesan: str):
+            encoded_text = urllib.parse.quote(pesan)
+            wa_scheme_url = f"whatsapp://send?phone={digits}&text={encoded_text}"
+            wa_web_url = f"https://wa.me/{digits}?text={encoded_text}"
 
-            url_launcher_cls = getattr(ft, "UrlLauncher", None)
-            if url_launcher_cls is not None:
-                launcher = url_launcher_cls()
-                if launcher not in page.overlay:
-                    page.overlay.append(launcher)
-                    page.update()
-                for attr in ("launch_url", "launch_url_async", "open_url"):
-                    fn = getattr(launcher, attr, None)
-                    if callable(fn):
-                        res = fn(url)
-                        if inspect.isawaitable(res):
-                            await res
-                        return
-
-            # Fallback Intent Android via jnius bila tersedia di runtime
+            # 1. Jalur Android: Intent langsung ke skema WhatsApp lalu fallback wa.me
             if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
                 try:
                     from jnius import autoclass  # type: ignore
@@ -615,12 +602,27 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                     Intent = autoclass("android.content.Intent")
                     Uri = autoclass("android.net.Uri")
                     PythonActivity = autoclass("org.kivy.android.PythonActivity")
-                    intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    PythonActivity.mActivity.startActivity(intent)
+                    activity = PythonActivity.mActivity
+                    if activity is not None:
+                        for candidate_url in (wa_scheme_url, wa_web_url):
+                            try:
+                                intent = Intent(Intent.ACTION_VIEW, Uri.parse(candidate_url))
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                activity.startActivity(intent)
+                                return
+                            except Exception:
+                                continue
+                except Exception as ex:
+                    raise RuntimeError(f"Intent Android gagal ({ex})")
+
+            # 2. Fallback API Page pada Flet (sync atau async)
+            for attr in ("launch_url", "launch_url_async"):
+                fn = getattr(page, attr, None)
+                if callable(fn):
+                    res = fn(wa_web_url)
+                    if inspect.isawaitable(res):
+                        await res
                     return
-                except Exception:
-                    pass
 
             raise RuntimeError("API buka URL WhatsApp tidak tersedia pada build Flet ini.")
 
@@ -636,11 +638,10 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             pesan = _susun_pesan_wa(
                 no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
             )
-            url = f"https://wa.me/{wa_digits}?text={urllib.parse.quote(pesan)}"
 
             async def _run():
                 try:
-                    await _buka_url_wa(url)
+                    await _buka_url_wa(wa_digits, pesan)
                     lbl_info_cetak.color = "#198754"
                     lbl_info_cetak.value = f"Membuka WhatsApp ke {wa_cust}..."
                 except Exception as ex:
