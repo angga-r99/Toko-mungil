@@ -2,7 +2,7 @@ import os
 import socket
 import flet as ft
 import database
-from utils import show_snack
+from utils import show_snack, cetak_bt_async
 
 
 def _get_setting(key: str, default: str = "") -> str:
@@ -37,13 +37,6 @@ def _teks_test_print(paper_mm: int, mode: str, mac: str, name: str, ip: str) -> 
         f"Printer: {name or mac or ip or '-'}\n"
         f"{'-' * lebar}\n\n\n"
     )
-
-
-def _url_rawbt(payload: bytes) -> str:
-    import base64
-
-    b64 = base64.b64encode(payload).decode("ascii")
-    return f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
 
 
 def _perangkat_bt_paired():
@@ -117,11 +110,6 @@ def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, pape
     if mode == "usb":
         return False, "Test print USB belum didukung pada build APK Flet ini."
 
-    if mode == "bluetooth":
-        # Dibuka lewat aksi OpenUrl pada tombol TEST PRINT (lihat
-        # _perbarui_aksi_test_print); tidak bisa dibuka dari kode.
-        return True, "Membuka RawBT…"
-
     return False, "Mode printer belum didukung pada build ini."
 
 
@@ -192,7 +180,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     )
 
     lbl_bt_info = ft.Text(
-        "Bluetooth dicetak lewat aplikasi RawBT (gratis, Play Store). Pairing printer di Pengaturan Bluetooth Android.",
+        "Cetak langsung ke printer Bluetooth yang dipilih. Pairing printer di Pengaturan Bluetooth Android.",
         size=12,
         color="#6c757d",
     )
@@ -298,30 +286,17 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                 )
             )
         list_bt_devices.controls.extend([
-            ft.Row(
-                spacing=8,
-                controls=[
-                    ft.Button(
-                        "Buka Pengaturan Bluetooth",
-                        icon=ft.Icons.BLUETOOTH,
-                        bgcolor="#1F538D",
-                        color=ft.Colors.WHITE,
-                        expand=True,
-                        action=ft.OpenUrl("intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end"),
-                    ),
-                    ft.Button(
-                        "Pasang RawBT",
-                        icon=ft.Icons.DOWNLOAD,
-                        bgcolor="#198754",
-                        color=ft.Colors.WHITE,
-                        expand=True,
-                        action=ft.OpenUrl("https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter"),
-                    ),
-                ],
+            ft.Button(
+                "Buka Pengaturan Bluetooth",
+                icon=ft.Icons.BLUETOOTH,
+                bgcolor="#1F538D",
+                color=ft.Colors.WHITE,
+                expand=True,
+                action=ft.OpenUrl("intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end"),
             ),
             ft.Text(
-                "RawBT adalah aplikasi perantara gratis: BukuTuku mengirim nota ke RawBT, "
-                "RawBT yang mencetak ke printer Bluetooth yang sudah dipairing.",
+                "Cetak langsung ke printer yang dipilih di bawah — tanpa aplikasi tambahan. "
+                "Pastikan printer sudah dipairing dan menyala.",
                 size=11,
                 color="#6c757d",
                 italic=True,
@@ -412,8 +387,26 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
 
     def do_test_print(e):
         if state["mode"] == "bluetooth":
-            # Aksi OpenUrl pada tombol sudah membuka RawBT.
-            show_snack(page, "Membuka RawBT…", "#198754")
+            mac = (f_bt_mac.value or state["mac"]).strip().upper()
+            nama = (f_bt_name.value or state["name"]).strip()
+            if not mac:
+                show_snack(page, "Pilih printer Bluetooth dulu (ketuk Pindai Perangkat Bluetooth).", "#d9534f")
+                return
+            teks = _teks_test_print(
+                state["paper"],
+                "bluetooth",
+                mac,
+                nama,
+                (f_printer_ip.value or "").strip(),
+            )
+            payload = b"\x1b\x40" + teks.encode("utf-8", errors="replace") + b"\x1d\x56\x00"
+            show_snack(page, "Menghubungkan ke printer…", "#1F538D")
+            cetak_bt_async(
+                page,
+                payload,
+                mac,
+                lambda ok, msg: show_snack(page, msg, "#198754" if ok else "#d9534f"),
+            )
             return
         try:
             port_val = int((f_printer_port.value or "9100").strip() or "9100")
@@ -430,18 +423,9 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         show_snack(page, msg, "#198754" if ok else "#d9534f")
 
     def _perbarui_aksi_test_print():
-        if state["mode"] == "bluetooth":
-            teks = _teks_test_print(
-                state["paper"],
-                "bluetooth",
-                (f_bt_mac.value or state["mac"]).strip().upper(),
-                (f_bt_name.value or state["name"]).strip(),
-                (f_printer_ip.value or "").strip(),
-            )
-            payload = b"\x1b\x40" + teks.encode("utf-8", errors="replace") + b"\x1d\x56\x00"
-            btn_test_print.action = ft.OpenUrl(_url_rawbt(payload))
-        else:
-            btn_test_print.action = None
+        # TEST PRINT selalu lewat on_click (do_test_print). Untuk Bluetooth,
+        # cetak langsung via soket — tombol ini tidak punya aksi OpenUrl.
+        btn_test_print.action = None
 
     def simpan_semua(e):
         try:

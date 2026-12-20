@@ -9,6 +9,11 @@ dependencies = [
   "reportlab",
 ]
 
+[tool.flet]
+# Nama aplikasi yang tampil di HP (label launcher). Bundle ID tetap
+# dipertahankan di bawah agar APK baru menimpa aplikasi yang lama.
+product = "BukuTuku"
+
 [tool.flet.android]
 # Bundle ID dipertahankan sama dengan build sebelumnya (tanpa pyproject.toml,
 # flet menurunkan bundle ID dari nama direktori repo: com.flet.toko-mungil).

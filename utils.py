@@ -74,3 +74,67 @@ def get_storage_dir(subfolder="Laporan"):
         fallback = os.path.abspath(subfolder)
         os.makedirs(fallback, exist_ok=True)
         return fallback
+
+
+def cetak_bt_langsung(payload: bytes, mac: str) -> tuple[bool, str]:
+    """Cetak data ESC/POS langsung ke printer Bluetooth via RFCOMM/SPP.
+
+    Tanpa aplikasi perantara: koneksi dibuka ke alamat MAC printer
+    dengan UUID Serial Port Profile, lalu byte ESC/POS ditulis langsung
+    ke soket. Mengembalikan (berhasil, pesan). Hanya jalan di HP Android.
+    """
+    try:
+        from jnius import autoclass
+    except Exception:
+        return False, "Cetak langsung hanya tersedia di HP Android."
+    mac = (mac or "").strip().upper()
+    if not mac:
+        return False, "Pilih printer Bluetooth dulu di Pengaturan."
+    try:
+        BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
+        UUID = autoclass("java.util.UUID")
+        adapter = BluetoothAdapter.getDefaultAdapter()
+        if adapter is None:
+            return False, "Perangkat ini tidak mendukung Bluetooth."
+        if not adapter.isEnabled():
+            return False, "Bluetooth mati. Nyalakan dulu di Pengaturan Bluetooth."
+        device = adapter.getRemoteDevice(mac)
+        uuid_spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        sock = None
+        try:
+            sock = device.createRfcommSocketToServiceRecord(uuid_spp)
+            sock.connect()
+        except Exception:
+            # Fallback: soket RFCOMM channel 1 via reflection — beberapa
+            # printer thermal menolak createRfcommSocketToServiceRecord.
+            try:
+                m = device.getClass().getMethod("createRfcommSocket", [int])
+                sock = m.invoke(device, [1])
+                sock.connect()
+            except Exception as ex2:
+                return False, f"Tidak bisa terhubung ke printer ({mac}): {ex2}"
+        try:
+            out = sock.getOutputStream()
+            out.write(payload)
+            out.flush()
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+        return True, "Nota dikirim ke printer Bluetooth."
+    except Exception as ex:
+        return False, f"Gagal mencetak: {ex}"
+
+
+def cetak_bt_async(page: ft.Page, payload: bytes, mac: str, on_done):
+    """Jalankan cetak_bt_langsung di thread latar agar UI tidak membeku
+    saat koneksi Bluetooth lambat; on_done(ok, pesan) dipanggil setelah
+    selesai (hanya untuk update UI via update()/show_snack)."""
+    def _kerja():
+        ok, msg = cetak_bt_langsung(payload, mac)
+        on_done(ok, msg)
+    try:
+        page.run_thread(_kerja)
+    except Exception:
+        _kerja()

@@ -6,7 +6,7 @@ import urllib.parse
 from datetime import datetime
 import flet as ft
 import database
-from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog
+from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog, cetak_bt_langsung, cetak_bt_async
 
 
 def build_view_kasir(page: ft.Page, on_data_changed=None):
@@ -298,12 +298,6 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         )
         return b"\x1b\x40" + nota_text.encode("utf-8", errors="replace") + b"\n\n\n\x1d\x56\x00"
 
-    def _url_rawbt(payload: bytes) -> str:
-        import base64
-
-        b64 = base64.b64encode(payload).decode("ascii")
-        return f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
-
     def cetak_nota_transaksi(
         no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None
     ):
@@ -313,10 +307,11 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
         mode_printer = (database.get_setting("printer_mode", "tcp") or "tcp").strip().lower()
 
-        # 0. Bluetooth: dicetak lewat tombol Cetak Nota (aksi OpenUrl ke
-        # RawBT) — tautan tidak bisa dibuka dari kode tanpa ketukan pengguna.
+        # 0. Bluetooth: cetak langsung ke printer via RFCOMM/SPP (tanpa
+        # aplikasi perantara). MAC printer diambil dari Pengaturan.
         if mode_printer == "bluetooth":
-            return False, "Cetak Bluetooth lewat tombol Cetak Nota (RawBT)."
+            mac = (database.get_setting("printer_mac", "") or "").strip().upper()
+            return cetak_bt_langsung(escpos_payload, mac)
 
         printer_ip = (database.get_setting("printer_ip", "") or "").strip()
         printer_port_raw = (database.get_setting("printer_port", "9100") or "9100").strip()
@@ -361,7 +356,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
             return (
                 False,
-                "Tidak ada printer terhubung. Periksa jalur printer di Setting (TCP/IP atau Bluetooth via RawBT).",
+                "Tidak ada printer terhubung. Periksa jalur printer di Setting (TCP/IP atau Bluetooth).",
             )
 
         return False, "Gagal mencetak: tidak ada printer terhubung."
@@ -572,6 +567,29 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         ]
 
         def cetak_ulang(ev):
+            mode_printer = (database.get_setting("printer_mode", "tcp") or "tcp").strip().lower()
+            if mode_printer == "bluetooth":
+                mac = (database.get_setting("printer_mac", "") or "").strip().upper()
+                if not mac:
+                    msg = "Pilih printer Bluetooth dulu di Pengaturan."
+                    lbl_info_cetak.color = "#d9534f"
+                    lbl_info_cetak.value = msg
+                    show_snack(page, msg, "#d9534f")
+                    dlg_hasil.update()
+                    return
+                lbl_info_cetak.value = "Menghubungkan ke printer…"
+                lbl_info_cetak.color = "#1F538D"
+                dlg_hasil.update()
+                payload = _payload_escpos(
+                    no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
+                )
+                def _selesai(ok, msg):
+                    lbl_info_cetak.color = "#198754" if ok else "#d9534f"
+                    lbl_info_cetak.value = msg
+                    show_snack(page, msg, "#198754" if ok else "#d9534f")
+                    dlg_hasil.update()
+                cetak_bt_async(page, payload, mac, _selesai)
+                return
             ok, msg = cetak_nota_transaksi(
                 no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
             )
@@ -613,22 +631,11 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         f_wa_manual.on_change = lambda e: (_perbarui_url_wa(), btn_kirim_wa.update())
         _perbarui_url_wa()
 
-        mode_printer_dialog = (database.get_setting("printer_mode", "tcp") or "tcp").strip().lower()
-        if mode_printer_dialog == "bluetooth":
-            payload_cetak = _payload_escpos(
-                no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
-            )
-            btn_cetak = ft.OutlinedButton(
-                "Cetak Nota",
-                icon=ft.Icons.PRINT,
-                action=ft.OpenUrl(_url_rawbt(payload_cetak)),
-            )
-        else:
-            btn_cetak = ft.OutlinedButton(
-                "Cetak Nota",
-                icon=ft.Icons.PRINT,
-                on_click=cetak_ulang,
-            )
+        btn_cetak = ft.OutlinedButton(
+            "Cetak Nota",
+            icon=ft.Icons.PRINT,
+            on_click=cetak_ulang,
+        )
 
         actions_list = [
             btn_kirim_wa,
@@ -729,7 +736,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 status_cetak = ""
                 cetak_ok = True
                 if auto_print and mode_printer == "bluetooth":
-                    status_cetak = "Mode Bluetooth: ketuk Cetak Nota untuk mencetak via RawBT."
+                    status_cetak = "Mode Bluetooth: ketuk Cetak Nota untuk mencetak langsung ke printer."
                 elif auto_print:
                     cetak_ok, status_cetak = cetak_nota_transaksi(
                         no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
