@@ -3,7 +3,7 @@ import socket
 from datetime import datetime
 import flet as ft
 import database
-from utils import show_snack, cetak_bt_async, get_storage_dir, buka_dialog, tutup_dialog, ada_izin_semua_file, buka_pengaturan_akses_file
+from utils import show_snack, cetak_bt_async, get_storage_dir, buka_dialog, tutup_dialog, ada_izin_semua_file, buka_pengaturan_akses_file, tanya_izin_publik
 
 
 def _get_setting(key: str, default: str = "") -> str:
@@ -171,14 +171,6 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         label="Cetak setelah transaksi",
         value=_get_setting("auto_print_receipt", "0") == "1",
     )
-    sw_double_print = ft.Switch(
-        label="Cetak struk dua kali",
-        value=_get_setting("double_print_receipt", "0") == "1",
-    )
-    sw_graphic_mode = ft.Switch(
-        label="Cetak dalam mode grafis",
-        value=_get_setting("graphic_print_mode", "0") == "1",
-    )
 
     lbl_bt_info = ft.Text(
         "Cetak langsung ke printer Bluetooth yang dipilih. Pairing printer di Pengaturan Bluetooth Android.",
@@ -287,14 +279,6 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                 )
             )
         list_bt_devices.controls.extend([
-            ft.Button(
-                "Buka Pengaturan Bluetooth",
-                icon=ft.Icons.BLUETOOTH,
-                bgcolor="#1F538D",
-                color=ft.Colors.WHITE,
-                expand=True,
-                action=ft.OpenUrl("intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end"),
-            ),
             ft.Text(
                 "Cetak langsung ke printer yang dipilih di bawah — tanpa aplikasi tambahan. "
                 "Pastikan printer sudah dipairing dan menyala.",
@@ -448,8 +432,6 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             and _set_setting("printer_ip", (f_printer_ip.value or "").strip())
             and _set_setting("printer_port", str(port_val))
             and _set_setting("auto_print_receipt", "1" if sw_auto_print.value else "0")
-            and _set_setting("double_print_receipt", "1" if sw_double_print.value else "0")
-            and _set_setting("graphic_print_mode", "1" if sw_graphic_mode.value else "0")
         )
         if not ok:
             show_snack(page, "Fungsi set_setting/save_setting di database.py belum ada.", "#d9534f")
@@ -475,6 +457,17 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     # =========================================================================
     # DATABASE: Export / Import / Hapus (backup otomatis sebelum hapus)
     # =========================================================================
+    lbl_db_status = ft.Text("", size=12, color="#6c757d")
+
+    def _set_db_status(pesan, warna="#198754"):
+        """Tampilkan teks status di kartu Database (hijau = berhasil)."""
+        lbl_db_status.value = pesan
+        lbl_db_status.color = warna
+        try:
+            lbl_db_status.update()
+        except Exception:
+            pass
+
     def _export_database_file():
         """Salin toserba.db ke TukuBuku/Database/ dengan nama bertimestamp.
         Kembalikan (True, path) bila berhasil, (False, pesan error) bila gagal."""
@@ -488,12 +481,28 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         except Exception as ex:
             return False, str(ex)
 
+    def _pulihkan_tombol_export():
+        btn_export_db.disabled = False
+        btn_export_db.text = "Export Database"
+        btn_export_db.update()
+
     def export_database_ui(e):
-        ok, info = _export_database_file()
-        if ok:
-            show_snack(page, f"Database berhasil di-export ke:\n{info}")
-        else:
-            show_snack(page, f"Gagal export database: {info}", "#d9534f")
+        btn_export_db.disabled = True
+        btn_export_db.text = "Mengekspor..."
+        btn_export_db.update()
+        tanya_izin_publik(page, _eksekusi_export, on_batal=_pulihkan_tombol_export)
+
+    def _eksekusi_export(ke_publik):
+        try:
+            ok, info = _export_database_file()
+            if ok:
+                _set_db_status(f"✓ Export berhasil: {info}")
+                show_snack(page, f"Database berhasil di-export ke:\n{info}")
+            else:
+                _set_db_status(f"Gagal export database: {info}", "#d9534f")
+                show_snack(page, f"Gagal export database: {info}", "#d9534f")
+        finally:
+            _pulihkan_tombol_export()
 
     def _konfirmasi_import(path_terpilih):
         """Dialog konfirmasi sebelum database saat ini diganti file pilihan."""
@@ -504,9 +513,11 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                 tutup_dialog(page, dlg2)
                 if callable(on_data_changed):
                     on_data_changed()
+                _set_db_status(f"✓ Import berhasil: {path_terpilih}")
                 show_snack(page, "Database berhasil di-import. Semua tampilan diperbarui.")
             except Exception as ex:
                 tutup_dialog(page, dlg2)
+                _set_db_status(f"Gagal import database: {ex}", "#d9534f")
                 show_snack(page, f"Gagal import database: {ex}", "#d9534f")
 
         dlg2 = ft.AlertDialog(
@@ -531,22 +542,25 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         buka_dialog(page, dlg2)
 
     def import_database_ui(e):
-        """Pilih file backup .db dari folder TukuBuku/Database/ untuk di-import.
+        """Jelajahi folder untuk memilih file backup .db (file explorer dalam aplikasi).
 
         FilePicker tidak dipakai: kontrol itu tidak dikenali client Flet di
-        APK ini ("Unknown control: FilePicker"), sehingga daftar backup
-        ditampilkan langsung dari folder export.
+        APK ini ("Unknown control: FilePicker"). Mulai dari folder Database
+        publik (atau folder aplikasi bila izin belum ada); ketuk folder untuk
+        masuk, ketuk file .db untuk memilih. Batas atas: /storage/emulated/0.
         """
-        folder = get_storage_dir("Database")
-        daftar = []
-        try:
-            if os.path.isdir(folder):
-                daftar = sorted(
-                    [f for f in os.listdir(folder) if f.lower().endswith(".db")],
-                    reverse=True,
-                )
-        except Exception:
-            daftar = []
+        btn_import_db.disabled = True
+        btn_import_db.text = "Membuka..."
+        btn_import_db.update()
+        _set_db_status("Pilih file backup .db untuk di-import.", "#6c757d")
+
+        folder_awal = get_storage_dir("Database")
+        mode_publik = folder_awal.startswith("/storage/emulated/0")
+        akar = "/storage/emulated/0" if mode_publik else folder_awal
+        jalan = [folder_awal]
+
+        lbl_jalan = ft.Text(folder_awal, size=12, color="#6c757d")
+        daftar_list = ft.ListView(height=280, spacing=4)
 
         f_path_manual = ft.TextField(
             label="Atau ketik path file .db lengkap",
@@ -561,33 +575,84 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             tutup_dialog(page, dlg)
             _konfirmasi_import(path_terpilih)
 
-        def pilih_file(path_file):
-            def _pilih(ev):
-                tutup_dialog(page, dlg)
-                _konfirmasi_import(path_file)
-            return _pilih
+        def _baris_entri(nama, adalah_folder, path_target):
+            def _ketuk(ev):
+                if adalah_folder:
+                    jalan[0] = path_target
+                    _muat_daftar()
+                else:
+                    tutup_dialog(page, dlg)
+                    _konfirmasi_import(path_target)
 
-        isi = [
-            ft.Text(
-                "Pilih file backup dari folder TukuBuku/Database/:",
-                size=13,
-            ),
-        ]
-        if daftar:
-            for nama in daftar:
-                isi.append(
-                    ft.TextButton(
-                        nama,
-                        on_click=pilih_file(os.path.join(folder, nama)),
-                    )
+            return ft.Container(
+                bgcolor="#F8FAFC",
+                border_radius=8,
+                padding=10,
+                border=ft.Border.all(1, "#E2E8F0"),
+                on_click=_ketuk,
+                content=ft.Row(
+                    spacing=8,
+                    controls=[
+                        ft.Icon(
+                            ft.Icons.FOLDER if adalah_folder else ft.Icons.DESCRIPTION,
+                            color="#1F538D" if adalah_folder else "#198754",
+                        ),
+                        ft.Text(nama, size=13, expand=True),
+                    ],
+                ),
+            )
+
+        def _muat_daftar():
+            dir_saat_ini = jalan[0]
+            lbl_jalan.value = dir_saat_ini
+            entri_tampil = []
+            if os.path.abspath(dir_saat_ini) != os.path.abspath(akar):
+                entri_tampil.append(_baris_entri("..", True, os.path.dirname(dir_saat_ini)))
+            try:
+                semua = sorted(os.listdir(dir_saat_ini))
+            except Exception:
+                semua = []
+            for nama in semua:
+                path_penuh = os.path.join(dir_saat_ini, nama)
+                if os.path.isdir(path_penuh):
+                    entri_tampil.append(_baris_entri(nama, True, path_penuh))
+            for nama in sorted(
+                [n for n in semua if n.lower().endswith(".db") and os.path.isfile(os.path.join(dir_saat_ini, n))],
+                reverse=True,
+            ):
+                entri_tampil.append(_baris_entri(nama, False, os.path.join(dir_saat_ini, nama)))
+            if not entri_tampil:
+                entri_tampil.append(
+                    ft.Text("Tidak ada folder atau file .db di sini.", size=12, color="#6c757d")
                 )
-        else:
+            daftar_list.controls = entri_tampil
+            try:
+                dlg.update()
+            except Exception:
+                pass
+
+        def _buka_izin(ev):
+            ok, pesan = buka_pengaturan_akses_file()
+            show_snack(page, pesan, "#198754" if ok else "#d9534f")
+
+        isi = [lbl_jalan, daftar_list]
+        if not mode_publik:
             isi.append(
                 ft.Text(
-                    "Belum ada file backup .db di folder TukuBuku/Database/. "
-                    "Export database dulu, atau ketik path file di bawah.",
-                    size=13,
-                    color="#6c757d",
+                    "Izin akses file belum diberikan — menampilkan folder aplikasi. "
+                    "Backup di Internal Storage/TukuBuku tidak terlihat di sini; "
+                    "berikan izin agar folder itu bisa dijelajahi.",
+                    size=12,
+                    color="#d9534f",
+                )
+            )
+            isi.append(
+                ft.Button(
+                    "Buka Pengaturan Akses File",
+                    icon=ft.Icons.FOLDER_OPEN,
+                    bgcolor="#1F538D",
+                    color=ft.Colors.WHITE,
+                    on_click=_buka_izin,
                 )
             )
         isi.append(ft.Divider(height=4))
@@ -610,27 +675,50 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             ],
         )
         buka_dialog(page, dlg)
+        _muat_daftar()
+        btn_import_db.disabled = False
+        btn_import_db.text = "Import Database"
+        btn_import_db.update()
 
     def hapus_database(e):
+        btn_hapus_db.disabled = True
+        btn_hapus_db.text = "Menghapus..."
+        btn_hapus_db.update()
+
+        def _pulihkan():
+            btn_hapus_db.disabled = False
+            btn_hapus_db.text = "Hapus Database"
+            btn_hapus_db.update()
+
+        def _batal(ev):
+            tutup_dialog(page, dlg)
+            _pulihkan()
+
         def eksekusi(dlg2):
-            ok, info = _export_database_file()
-            if not ok:
-                tutup_dialog(page, dlg2)
-                show_snack(
-                    page,
-                    f"Backup otomatis gagal, penghapusan dibatalkan: {info}",
-                    "#d9534f",
-                )
-                return
             try:
-                database.clear_database()
-                tutup_dialog(page, dlg2)
-                if callable(on_data_changed):
-                    on_data_changed()
-                show_snack(page, f"Database dikosongkan. Backup tersimpan di:\n{info}")
-            except Exception as ex:
-                tutup_dialog(page, dlg2)
-                show_snack(page, f"Gagal menghapus database: {ex}", "#d9534f")
+                ok, info = _export_database_file()
+                if not ok:
+                    tutup_dialog(page, dlg2)
+                    _set_db_status(f"Backup otomatis gagal, penghapusan dibatalkan: {info}", "#d9534f")
+                    show_snack(
+                        page,
+                        f"Backup otomatis gagal, penghapusan dibatalkan: {info}",
+                        "#d9534f",
+                    )
+                    return
+                try:
+                    database.clear_database()
+                    tutup_dialog(page, dlg2)
+                    if callable(on_data_changed):
+                        on_data_changed()
+                    _set_db_status(f"✓ Database dikosongkan. Backup tersimpan di: {info}")
+                    show_snack(page, f"Database dikosongkan. Backup tersimpan di:\n{info}")
+                except Exception as ex:
+                    tutup_dialog(page, dlg2)
+                    _set_db_status(f"Gagal menghapus database: {ex}", "#d9534f")
+                    show_snack(page, f"Gagal menghapus database: {ex}", "#d9534f")
+            finally:
+                _pulihkan()
 
         dlg = ft.AlertDialog(
             modal=True,
@@ -642,7 +730,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                 "ke folder TukuBuku/Database/."
             ),
             actions=[
-                ft.TextButton("Batal", on_click=lambda ev: tutup_dialog(page, dlg)),
+                ft.TextButton("Batal", on_click=_batal),
                 ft.Button(
                     "Ya, Hapus Semua",
                     bgcolor="#d9534f",
@@ -652,6 +740,31 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             ],
         )
         buka_dialog(page, dlg)
+
+    btn_export_db = ft.Button(
+        "Export Database",
+        icon=ft.Icons.UPLOAD,
+        bgcolor="#1F538D",
+        color=ft.Colors.WHITE,
+        expand=True,
+        on_click=export_database_ui,
+    )
+    btn_import_db = ft.Button(
+        "Import Database",
+        icon=ft.Icons.DOWNLOAD,
+        bgcolor="#198754",
+        color=ft.Colors.WHITE,
+        expand=True,
+        on_click=import_database_ui,
+    )
+    btn_hapus_db = ft.Button(
+        "Hapus Database",
+        icon=ft.Icons.DELETE_FOREVER,
+        bgcolor="#d9534f",
+        color=ft.Colors.WHITE,
+        expand=True,
+        on_click=hapus_database,
+    )
 
     # =========================================================================
     # PENYIMPANAN FILE: izin akses semua file (Android 11+)
@@ -710,9 +823,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                             ft.Row(spacing=6, controls=[btn_mode_bt, btn_mode_usb, btn_mode_tcp]),
                             ft.Text("Kertas Printer / WhatsApp", size=13, weight=ft.FontWeight.W_600),
                             ft.Row(spacing=6, controls=[btn_paper_58, btn_paper_80]),
-                            sw_graphic_mode,
                             sw_auto_print,
-                            sw_double_print,
                             ft.Divider(height=4),
                             panel_bt,
                             panel_usb,
@@ -752,33 +863,10 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                             ),
                             ft.Row(
                                 spacing=8,
-                                controls=[
-                                    ft.Button(
-                                        "Export Database",
-                                        icon=ft.Icons.UPLOAD,
-                                        bgcolor="#1F538D",
-                                        color=ft.Colors.WHITE,
-                                        expand=True,
-                                        on_click=export_database_ui,
-                                    ),
-                                    ft.Button(
-                                        "Import Database",
-                                        icon=ft.Icons.DOWNLOAD,
-                                        bgcolor="#198754",
-                                        color=ft.Colors.WHITE,
-                                        expand=True,
-                                        on_click=import_database_ui,
-                                    ),
-                                ],
+                                controls=[btn_export_db, btn_import_db],
                             ),
-                            ft.Button(
-                                "Hapus Database",
-                                icon=ft.Icons.DELETE_FOREVER,
-                                bgcolor="#d9534f",
-                                color=ft.Colors.WHITE,
-                                expand=True,
-                                on_click=hapus_database,
-                            ),
+                            btn_hapus_db,
+                            lbl_db_status,
                         ],
                     ),
                 ),
@@ -840,8 +928,6 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         f_bt_name.value = state["name"]
         f_bt_mac.value = state["mac"]
         sw_auto_print.value = _get_setting("auto_print_receipt", "0") == "1"
-        sw_double_print.value = _get_setting("double_print_receipt", "0") == "1"
-        sw_graphic_mode.value = _get_setting("graphic_print_mode", "0") == "1"
         panel_bt.visible = state["mode"] == "bluetooth"
         panel_usb.visible = state["mode"] == "usb"
         panel_tcp.visible = state["mode"] == "tcp"

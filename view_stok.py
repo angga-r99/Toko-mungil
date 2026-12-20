@@ -10,6 +10,7 @@ from utils import (
     buka_dialog,
     tutup_dialog,
     get_storage_dir,
+    tanya_izin_publik,
 )
 from view_ecer import build_view_ecer
 
@@ -184,6 +185,9 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
             if not state["rows"]:
                 if not tampilkan_laporan():
                     return
+            tanya_izin_publik(page, _simpan_xlsx)
+
+        def _simpan_xlsx(ke_publik):
             try:
                 from openpyxl import Workbook
                 from openpyxl.styles import Font, PatternFill, Alignment
@@ -255,6 +259,9 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
             if not state["rows"]:
                 if not tampilkan_laporan():
                     return
+            tanya_izin_publik(page, _simpan_pdf)
+
+        def _simpan_pdf(ke_publik):
             try:
                 from reportlab.lib.pagesizes import A4, landscape
                 from reportlab.lib import colors
@@ -353,7 +360,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
                         spacing=8,
                         controls=[
                             ft.Button(
-                                "Simpan XLSX",
+                                "Simpan",
                                 bgcolor="#198754",
                                 color=ft.Colors.WHITE,
                                 icon=ft.Icons.TABLE_VIEW,
@@ -361,13 +368,17 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
                                 on_click=export_xlsx,
                             ),
                             ft.Button(
-                                "Simpan PDF",
+                                "Simpan",
                                 bgcolor="#d9534f",
                                 color=ft.Colors.WHITE,
                                 icon=ft.Icons.PICTURE_AS_PDF,
                                 expand=True,
                                 on_click=export_pdf,
                             ),
+                        ],
+                    ),
+                    ft.Row(
+                        controls=[
                             ft.Button(
                                 "Tutup",
                                 bgcolor=ft.Colors.WHITE,

@@ -74,24 +74,29 @@ def get_storage_dir(subfolder="Laporan"):
         os.makedirs(target, exist_ok=True)
         return target
     except Exception:
-        # Fallback aman ke internal storage aplikasi jika izin Download belum diberikan
+        # Fallback aman ke internal storage aplikasi jika izin akses semua file belum diberikan
         fallback = os.path.abspath(subfolder)
         os.makedirs(fallback, exist_ok=True)
         return fallback
 
 
 def penyimpanan_publik_ok() -> bool:
-    """True bila folder publik /storage/emulated/0/TukuBuku bisa dibuat/ditulis.
+    """True bila folder publik /storage/emulated/0/TukuBuku bisa ditulis.
 
-    Di Android 11+ ini butuh izin "akses semua file"; tanpa izin, makedirs
-    gagal dan get_storage_dir jatuh ke folder privat aplikasi.
+    Uji tulis sungguhan (buat lalu hapus file sementara), bukan sekadar
+    makedirs/isdir: folder yang sudah ada belum tentu bisa ditulis tanpa
+    izin "akses semua file" (Android 11+).
     Di desktop (tidak ada /storage/emulated/0) selalu True.
     """
     if not os.path.isdir("/storage/emulated/0"):
         return True
     try:
         os.makedirs(BASE_STORAGE_DIR, exist_ok=True)
-        return os.path.isdir(BASE_STORAGE_DIR)
+        probe = os.path.join(BASE_STORAGE_DIR, ".tulis_test")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(probe)
+        return True
     except Exception:
         return False
 
@@ -132,6 +137,53 @@ def buka_pengaturan_akses_file() -> tuple[bool, str]:
         return True, "Halaman pengaturan akses file dibuka."
     except Exception as ex:
         return False, f"Tidak bisa membuka pengaturan: {ex}"
+
+
+def tanya_izin_publik(page: ft.Page, lanjutkan, on_batal=None):
+    """Minta izin penyimpanan publik sebelum menyimpan file.
+
+    Bila folder publik /storage/emulated/0/TukuBuku bisa ditulis, langsung
+    panggil lanjutkan(True). Bila tidak, tampilkan dialog dengan dua pilihan:
+    - "Buka Pengaturan": buka halaman Settings "Akses semua file"; pengguna
+      kembali ke aplikasi lalu menekan tombol Simpan lagi (on_batal dipanggil).
+    - "Simpan di Folder Aplikasi": lanjutkan(False) — file disimpan ke
+      folder privat aplikasi (tidak terlihat di File Manager).
+    """
+    if penyimpanan_publik_ok():
+        lanjutkan(True)
+        return
+
+    def _buka_pengaturan(ev):
+        tutup_dialog(page, dlg_izin)
+        ok, pesan = buka_pengaturan_akses_file()
+        show_snack(page, pesan, "#198754" if ok else "#d9534f")
+        if callable(on_batal):
+            on_batal()
+
+    def _simpan_privat(ev):
+        tutup_dialog(page, dlg_izin)
+        lanjutkan(False)
+
+    dlg_izin = ft.AlertDialog(
+        modal=True,
+        title=ft.Text("Izin Penyimpanan Belum Diberikan"),
+        content=ft.Text(
+            "File tidak bisa disimpan ke Internal Storage/TukuBuku karena "
+            'izin "Akses semua file" belum diberikan.\n\n'
+            "Buka Pengaturan untuk memberikan izin, atau simpan dulu ke "
+            "folder aplikasi (file tidak terlihat di File Manager)."
+        ),
+        actions=[
+            ft.TextButton("Simpan di Folder Aplikasi", on_click=_simpan_privat),
+            ft.Button(
+                "Buka Pengaturan",
+                bgcolor="#1F538D",
+                color=ft.Colors.WHITE,
+                on_click=_buka_pengaturan,
+            ),
+        ],
+    )
+    buka_dialog(page, dlg_izin)
 
 
 def cetak_bt_langsung(payload: bytes, mac: str) -> tuple[bool, str]:

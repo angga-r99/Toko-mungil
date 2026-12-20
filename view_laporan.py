@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 import flet as ft
 import database
-from utils import show_snack, buka_dialog, tutup_dialog
+from utils import show_snack, buka_dialog, tutup_dialog, tanya_izin_publik
 
 
 def _get_laporan_dir() -> str:
@@ -616,6 +616,9 @@ def build_view_laporan(page: ft.Page):
             if not state["items"] and lbl_prev_ringkasan.value.startswith("Pilih periode"):
                 if not tampilkan_laporan():
                     return
+            tanya_izin_publik(page, _simpan_xlsx)
+
+        def _simpan_xlsx(ke_publik):
             try:
                 from openpyxl import Workbook
                 from openpyxl.styles import Font, PatternFill, Alignment
@@ -700,6 +703,9 @@ def build_view_laporan(page: ft.Page):
             if not state["items"] and lbl_prev_ringkasan.value.startswith("Pilih periode"):
                 if not tampilkan_laporan():
                     return
+            tanya_izin_publik(page, _simpan_pdf)
+
+        def _simpan_pdf(ke_publik):
             try:
                 from reportlab.lib.pagesizes import A4, landscape
                 from reportlab.lib import colors
@@ -792,7 +798,7 @@ def build_view_laporan(page: ft.Page):
         # Row) agar tidak menutupi teks status "Tersimpan: ..." — teks status
         # berada DI ATAS baris tombol sehingga selalu terbaca penuh.
         btn_xlsx = ft.Button(
-            "Simpan XLSX",
+            "Simpan",
             bgcolor="#198754",
             color=ft.Colors.WHITE,
             icon=ft.Icons.TABLE_VIEW,
@@ -800,7 +806,7 @@ def build_view_laporan(page: ft.Page):
             on_click=export_xlsx,
         )
         btn_pdf = ft.Button(
-            "Simpan PDF",
+            "Simpan",
             bgcolor="#d9534f",
             color=ft.Colors.WHITE,
             icon=ft.Icons.PICTURE_AS_PDF,
@@ -842,7 +848,10 @@ def build_view_laporan(page: ft.Page):
                     lbl_status,
                     ft.Row(
                         spacing=8,
-                        controls=[btn_xlsx, btn_pdf, btn_tutup],
+                        controls=[btn_xlsx, btn_pdf],
+                    ),
+                    ft.Row(
+                        controls=[btn_tutup],
                     ),
                 ],
             ),
