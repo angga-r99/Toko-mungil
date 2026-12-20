@@ -17,13 +17,25 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Cache Flutter SDK and dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            ~/.flutter
+            /root/.flutter
+            /home/runner/.flutter
+          key: flutter-flet-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            flutter-flet-${{ runner.os }}-
+
       - name: Install Flet CLI
         run: |
           python -m pip install --upgrade pip
           pip install "flet[all]"
 
       - name: Build APK
-        run: flet build apk --verbose
+        run: yes | flet build apk --verbose
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
