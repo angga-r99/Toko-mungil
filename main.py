@@ -2,7 +2,6 @@ import flet as ft
 import database
 from view_kasir import build_view_kasir
 from view_stok import build_view_stok
-from view_ecer import build_view_ecer
 from view_kas import build_view_kas
 from view_riwayat import build_view_riwayat
 from view_laporan import build_view_laporan
@@ -12,8 +11,7 @@ from view_pengaturan import build_view_pengaturan
 APP_NAME = "BukuTuku"
 TAB_TITLES = [
     f"{APP_NAME} — Kasir (POS)",
-    f"{APP_NAME} — Stok",
-    f"{APP_NAME} — Ecer",
+    f"{APP_NAME} — Stok & Ecer",
     f"{APP_NAME} — Kas",
     f"{APP_NAME} — Riwayat",
     f"{APP_NAME} — Laporan",
@@ -39,7 +37,6 @@ def main(page: ft.Page):
 
     view_kasir, refresh_kasir = build_view_kasir(page, on_data_changed=on_data_changed)
     view_stok, refresh_stok = build_view_stok(page, on_data_changed=on_data_changed)
-    view_ecer, refresh_ecer = build_view_ecer(page, on_data_changed=on_data_changed)
     view_kas, refresh_kas = build_view_kas(page)
     view_riwayat, refresh_riwayat = build_view_riwayat(page, on_data_changed=on_data_changed)
     view_laporan, refresh_laporan = build_view_laporan(page)
@@ -50,7 +47,6 @@ def main(page: ft.Page):
         [
             refresh_kasir,
             refresh_stok,
-            refresh_ecer,
             refresh_kas,
             refresh_riwayat,
             refresh_laporan,
@@ -78,24 +74,21 @@ def main(page: ft.Page):
             refresh_kasir()
             body.content = view_kasir
         elif idx == 1:
-            refresh_stok()
+            refresh_stok(refresh_ecer_too=True)
             body.content = view_stok
         elif idx == 2:
-            refresh_ecer()
-            body.content = view_ecer
-        elif idx == 3:
             refresh_kas()
             body.content = view_kas
-        elif idx == 4:
+        elif idx == 3:
             refresh_riwayat()
             body.content = view_riwayat
-        elif idx == 5:
+        elif idx == 4:
             refresh_laporan()
             body.content = view_laporan
-        elif idx == 6:
+        elif idx == 5:
             refresh_pelanggan()
             body.content = view_pelanggan
-        elif idx == 7:
+        elif idx == 6:
             body.content = view_pengaturan
         page.update()
 
@@ -105,7 +98,6 @@ def main(page: ft.Page):
         destinations=[
             ft.NavigationBarDestination(icon=ft.Icons.POINT_OF_SALE, label="Kasir"),
             ft.NavigationBarDestination(icon=ft.Icons.INVENTORY_2, label="Stok"),
-            ft.NavigationBarDestination(icon=ft.Icons.CONTENT_CUT, label="Ecer"),
             ft.NavigationBarDestination(icon=ft.Icons.ACCOUNT_BALANCE_WALLET, label="Kas"),
             ft.NavigationBarDestination(icon=ft.Icons.RECEIPT_LONG, label="Riwayat"),
             ft.NavigationBarDestination(icon=ft.Icons.BAR_CHART, label="Laporan"),

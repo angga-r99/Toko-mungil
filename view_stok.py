@@ -3,7 +3,15 @@ import os
 from datetime import datetime
 import flet as ft
 import database
-from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog
+from utils import (
+    make_money_field,
+    parse_nominal,
+    show_snack,
+    buka_dialog,
+    tutup_dialog,
+    get_storage_dir,
+)
+from view_ecer import build_view_ecer
 
 
 def build_view_stok(page: ft.Page, on_data_changed=None):
@@ -13,10 +21,10 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
         border_radius=10,
         bgcolor=ft.Colors.WHITE,
     )
-    list_stok = ft.ListView(expand=True, spacing=8)
+    list_stok = ft.ListView(height=360, spacing=8)
 
-    def notify_changed():
-        refresh()
+    def notify_changed(refresh_ecer_too=False):
+        refresh(refresh_ecer_too=refresh_ecer_too)
         if on_data_changed:
             on_data_changed()
 
@@ -180,8 +188,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
                 from openpyxl import Workbook
                 from openpyxl.styles import Font, PatternFill, Alignment
 
-                folder = os.path.abspath("Laporan")
-                os.makedirs(folder, exist_ok=True)
+                folder = get_storage_dir("Laporan")
                 filename = f"Laporan_Stok_{state['s_date']}_sd_{state['e_date']}.xlsx"
                 filepath = os.path.join(folder, filename)
 
@@ -254,8 +261,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
                 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
                 from reportlab.lib.styles import getSampleStyleSheet
 
-                folder = os.path.abspath("Laporan")
-                os.makedirs(folder, exist_ok=True)
+                folder = get_storage_dir("Laporan")
                 filename = f"Laporan_Stok_{state['s_date']}_sd_{state['e_date']}.pdf"
                 filepath = os.path.join(folder, filename)
 
@@ -643,11 +649,90 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
         )
         buka_dialog(page, dlg)
 
+    panel_daftar_stok = ft.Column(
+        spacing=8,
+        controls=[
+            ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Text("Stok Barang", size=18, weight=ft.FontWeight.BOLD, color="#1F538D"),
+                    ft.Row(
+                        spacing=6,
+                        controls=[
+                            ft.OutlinedButton(
+                                "Cetak",
+                                icon=ft.Icons.PRINT,
+                                on_click=buka_popup_cetak_stok,
+                            ),
+                            ft.Button(
+                                "+ Produk Baru",
+                                bgcolor="#1F538D",
+                                color=ft.Colors.WHITE,
+                                on_click=buka_popup_produk_baru,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+            stok_cari,
+            list_stok,
+        ],
+    )
+
     # =========================================================================
-    # REFRESH DAFTAR STOK
+    # SUB-TAB 2: STOK ECER (CABANG DARI MENU STOK)
     # =========================================================================
-    def refresh(e=None):
-        kw = stok_cari.value.strip()
+    def _on_ecer_changed():
+        muat_stok()
+        if on_data_changed:
+            on_data_changed()
+
+    view_ecer_panel, refresh_ecer = build_view_ecer(page, on_data_changed=_on_ecer_changed)
+    panel_stok_ecer = ft.Container(
+        visible=False,
+        content=view_ecer_panel,
+    )
+
+    btn_tab_stok = ft.Button(
+        "Daftar Stok",
+        icon=ft.Icons.INVENTORY_2,
+        bgcolor="#1F538D",
+        color=ft.Colors.WHITE,
+        expand=True,
+    )
+    btn_tab_ecer = ft.Button(
+        "Stok Ecer",
+        icon=ft.Icons.CONTENT_CUT,
+        bgcolor="#E2E8F0",
+        color="#1E293B",
+        expand=True,
+    )
+
+    def pilih_subtab(tab_name: str):
+        is_ecer = tab_name == "ecer"
+        panel_daftar_stok.visible = not is_ecer
+        panel_stok_ecer.visible = is_ecer
+
+        if is_ecer:
+            btn_tab_ecer.bgcolor = "#1F538D"
+            btn_tab_ecer.color = ft.Colors.WHITE
+            btn_tab_stok.bgcolor = "#E2E8F0"
+            btn_tab_stok.color = "#1E293B"
+            if callable(refresh_ecer):
+                refresh_ecer()
+        else:
+            btn_tab_stok.bgcolor = "#1F538D"
+            btn_tab_stok.color = ft.Colors.WHITE
+            btn_tab_ecer.bgcolor = "#E2E8F0"
+            btn_tab_ecer.color = "#1E293B"
+            muat_stok()
+        page.update()
+
+    btn_tab_stok.on_click = lambda e: pilih_subtab("stok")
+    btn_tab_ecer.on_click = lambda e: pilih_subtab("ecer")
+
+    def muat_stok(e=None):
+        kw = (stok_cari.value or "").strip()
         rows = database.get_all_products(keyword=kw, only_ecer=False)
         list_stok.controls.clear()
         for pid, barcode, nama, satuan, h_beli, h_jual, stok in rows:
@@ -711,41 +796,25 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
             )
         page.update()
 
-    stok_cari.on_change = refresh
+    stok_cari.on_change = muat_stok
 
     view = ft.Container(
         padding=12,
         expand=True,
         content=ft.Column(
             spacing=8,
-            expand=True,
+            scroll=ft.ScrollMode.AUTO,
             controls=[
-                ft.Row(
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    controls=[
-                        ft.Text("Stok Barang", size=18, weight=ft.FontWeight.BOLD, color="#1F538D"),
-                        ft.Row(
-                            spacing=6,
-                            controls=[
-                                ft.OutlinedButton(
-                                    "Cetak",
-                                    icon=ft.Icons.PRINT,
-                                    on_click=buka_popup_cetak_stok,
-                                ),
-                                ft.Button(
-                                    "+ Produk Baru",
-                                    bgcolor="#1F538D",
-                                    color=ft.Colors.WHITE,
-                                    on_click=buka_popup_produk_baru,
-                                ),
-                            ],
-                        ),
-                    ],
-                ),
-                stok_cari,
-                list_stok,
+                ft.Row(spacing=8, controls=[btn_tab_stok, btn_tab_ecer]),
+                panel_daftar_stok,
+                panel_stok_ecer,
             ],
         ),
     )
+
+    def refresh(e=None, refresh_ecer_too=False):
+        muat_stok()
+        if refresh_ecer_too and callable(refresh_ecer):
+            refresh_ecer()
 
     return view, refresh

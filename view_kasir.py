@@ -1,5 +1,6 @@
 import inspect
 import os
+import socket
 import sys
 import urllib.parse
 from datetime import datetime
@@ -101,7 +102,12 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
         if not rows:
             customer_dropdown_list.controls.append(
-                ft.Text("Pelanggan tidak ditemukan. Klik '+' untuk menambah.", size=12, italic=True, color="#6c757d")
+                ft.Text(
+                    "Pelanggan tidak ditemukan. Klik '+' untuk menambah.",
+                    size=12,
+                    italic=True,
+                    color="#6c757d",
+                )
             )
         else:
             for row in rows[:10]:
@@ -203,21 +209,34 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         sig = inspect.signature(database.save_transaction)
         params = [p for p in sig.parameters.values() if p.kind != p.VAR_KEYWORD]
         if len(params) >= 4:
-            return database.save_transaction(
-                items_snapshot, total, bayar, customer_id=selected_customer["id"]
-            ) if "customer_id" in sig.parameters else database.save_transaction(
-                items_snapshot, total, bayar, selected_customer["id"]
+            return (
+                database.save_transaction(
+                    items_snapshot, total, bayar, customer_id=selected_customer["id"]
+                )
+                if "customer_id" in sig.parameters
+                else database.save_transaction(
+                    items_snapshot, total, bayar, selected_customer["id"]
+                )
             )
         return database.save_transaction(items_snapshot, total, bayar)
 
     # =========================================================================
-    # FUNGSI PEMBUAT TEKS NOTA & PENCETAK NOTA
+    # FORMAT NOTA & CETAK LANGSUNG KE PRINTER (TANPA SIMPAN FILE DI ANDROID)
     # =========================================================================
-    def _susun_teks_nota(no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None, include_printer=True):
+    def _susun_teks_nota(
+        no_struk,
+        items_snapshot,
+        total,
+        bayar,
+        kembalian,
+        waktu_str,
+        cust_snapshot=None,
+        include_printer=True,
+    ):
         nama_toko = database.get_setting("store_name", "TOKO SERBA ADA")
         alamat_toko = database.get_setting("store_address", "")
         telp_toko = database.get_setting("store_phone", "")
-        printer_name = database.get_setting("printer_name", "Auto Connected Printer")
+        printer_name = database.get_setting("printer_name", "")
 
         cust = cust_snapshot or selected_customer
         nama_cust = cust.get("nama") or "Umum"
@@ -238,7 +257,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         ])
         if wa_cust:
             lines.append(f"WA        : {wa_cust}")
-        if include_printer:
+        if include_printer and printer_name:
             lines.append(f"Printer   : {printer_name}")
         lines.append("-" * lebar)
 
@@ -262,25 +281,104 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         ])
         return "\n".join(lines)
 
-    def cetak_nota_transaksi(no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None):
-        printer_name = database.get_setting("printer_name", "Auto Connected Printer")
+    def _kirim_raw_tcp_printer(ip: str, port: int, payload: bytes, timeout: float = 3.0):
+        with socket.create_connection((ip, port), timeout=timeout) as sock:
+            sock.sendall(payload)
+
+    def cetak_nota_transaksi(
+        no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None
+    ):
         nota_text = _susun_teks_nota(
-            no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot, include_printer=True
+            no_struk,
+            items_snapshot,
+            total,
+            bayar,
+            kembalian,
+            waktu_str,
+            cust_snapshot,
+            include_printer=True,
         )
-        folder = os.path.abspath("Nota")
-        os.makedirs(folder, exist_ok=True)
-        filepath = os.path.join(folder, f"{no_struk}.txt")
+        escpos_payload = b"\x1b\x40" + nota_text.encode("utf-8", errors="replace") + b"\n\n\n\x1d\x56\x00"
 
-        with open(filepath, "w", encoding="utf-8") as f:
-            f.write(nota_text)
+        printer_ip = (database.get_setting("printer_ip", "") or "").strip()
+        printer_port_raw = (database.get_setting("printer_port", "9100") or "9100").strip()
+        try:
+            printer_port = int(printer_port_raw)
+        except ValueError:
+            printer_port = 9100
 
-        if sys.platform == "win32":
+        # 1. Coba cetak via jaringan/Wi-Fi thermal printer (IP:Port) jika dikonfigurasi
+        if printer_ip:
             try:
-                os.startfile(filepath, "print")
-                return True, f"Nota dikirim ke printer ({printer_name}). File: {filepath}"
+                _kirim_raw_tcp_printer(printer_ip, printer_port, escpos_payload)
+                return True, f"Nota tercetak ke printer {printer_ip}:{printer_port}."
             except Exception as ex:
-                return False, f"Nota tersimpan di {filepath}, tapi gagal auto-print: {ex}"
-        return True, f"Nota tersimpan di: {filepath}"
+                return False, f"Gagal mencetak: printer {printer_ip}:{printer_port} tidak terjangkau ({ex})."
+
+        # 2. Windows desktop: coba win32print / spooler
+        if sys.platform == "win32":
+            printer_name = (database.get_setting("printer_name", "") or "").strip()
+            try:
+                import win32print  # type: ignore
+
+                target = printer_name or win32print.GetDefaultPrinter()
+                if not target:
+                    return False, "Gagal mencetak: tidak ada printer terhubung di Windows."
+                handle = win32print.OpenPrinter(target)
+                try:
+                    win32print.StartDocPrinter(handle, 1, (f"Nota-{no_struk}", None, "RAW"))
+                    try:
+                        win32print.StartPagePrinter(handle)
+                        win32print.WritePrinter(handle, escpos_payload)
+                        win32print.EndPagePrinter(handle)
+                    finally:
+                        win32print.EndDocPrinter(handle)
+                finally:
+                    win32print.ClosePrinter(handle)
+                return True, f"Nota tercetak ke printer {target}."
+            except Exception as ex:
+                return False, f"Gagal mencetak: tidak ada printer terhubung/aktif ({ex})."
+
+        # 3. Android: coba bridge Bluetooth/SPP (jnius) jika tersedia; jika tidak ada, GAGAL (tidak simpan file)
+        if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
+            try:
+                from jnius import autoclass  # type: ignore
+
+                BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
+                UUID = autoclass("java.util.UUID")
+                adapter = BluetoothAdapter.getDefaultAdapter()
+                if adapter is None or not adapter.isEnabled():
+                    return False, "Gagal mencetak: Bluetooth/printer tidak aktif."
+
+                target_name = (database.get_setting("printer_name", "") or "").strip().lower()
+                bonded = adapter.getBondedDevices()
+                device = None
+                if bonded is not None:
+                    it = bonded.iterator()
+                    while it.hasNext():
+                        dev = it.next()
+                        dev_name = (dev.getName() or "").strip()
+                        if not target_name or target_name in dev_name.lower():
+                            device = dev
+                            break
+
+                if device is None:
+                    return False, "Gagal mencetak: tidak ada printer Bluetooth terhubung."
+
+                spp_uuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                socket_bt = device.createRfcommSocketToServiceRecord(spp_uuid)
+                socket_bt.connect()
+                try:
+                    out = socket_bt.getOutputStream()
+                    out.write(escpos_payload)
+                    out.flush()
+                finally:
+                    socket_bt.close()
+                return True, f"Nota tercetak ke printer {device.getName()}."
+            except Exception as ex:
+                return False, f"Gagal mencetak: tidak ada printer terhubung ({ex})."
+
+        return False, "Gagal mencetak: tidak ada printer terhubung."
 
     def _susun_pesan_wa(no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot):
         nama_toko = database.get_setting("store_name", "TOKO SERBA ADA")
@@ -431,10 +529,18 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
     search_field.on_change = muat_hasil
 
     # =========================================================================
-    # DIALOG 2: DETAIL HASIL PENJUALAN (CETAK NOTA + KIRIM WA BILA ADA PELANGGAN)
+    # DIALOG 2: DETAIL HASIL PENJUALAN (KIRIM WA + CETAK PRINTER)
     # =========================================================================
     def tampilkan_hasil_penjualan(
-        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot, status_cetak=""
+        no_struk,
+        items_snapshot,
+        total,
+        bayar,
+        kembalian,
+        waktu_skr,
+        cust_snapshot,
+        status_cetak="",
+        cetak_ok=True,
     ):
         nama_toko = database.get_setting("store_name", "TOKO SERBA ADA")
         nama_cust = cust_snapshot.get("nama") or "Umum"
@@ -447,7 +553,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         lbl_info_cetak = ft.Text(
             status_cetak,
             size=11,
-            color="#198754" if "gagal" not in status_cetak.lower() else "#d9534f",
+            color="#198754" if cetak_ok else "#d9534f",
             italic=True,
         )
 
@@ -475,24 +581,83 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             )
             lbl_info_cetak.color = "#198754" if ok else "#d9534f"
             lbl_info_cetak.value = msg
+            show_snack(page, msg, "#198754" if ok else "#d9534f")
             dlg_hasil.update()
+
+        async def _buka_url_wa(url: str):
+            for attr in ("launch_url", "launch_url_async"):
+                fn = getattr(page, attr, None)
+                if callable(fn):
+                    res = fn(url)
+                    if inspect.isawaitable(res):
+                        await res
+                    return
+
+            url_launcher_cls = getattr(ft, "UrlLauncher", None)
+            if url_launcher_cls is not None:
+                launcher = url_launcher_cls()
+                if launcher not in page.overlay:
+                    page.overlay.append(launcher)
+                    page.update()
+                for attr in ("launch_url", "launch_url_async", "open_url"):
+                    fn = getattr(launcher, attr, None)
+                    if callable(fn):
+                        res = fn(url)
+                        if inspect.isawaitable(res):
+                            await res
+                        return
+
+            # Fallback Intent Android via jnius bila tersedia di runtime
+            if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
+                try:
+                    from jnius import autoclass  # type: ignore
+
+                    Intent = autoclass("android.content.Intent")
+                    Uri = autoclass("android.net.Uri")
+                    PythonActivity = autoclass("org.kivy.android.PythonActivity")
+                    intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    PythonActivity.mActivity.startActivity(intent)
+                    return
+                except Exception:
+                    pass
+
+            raise RuntimeError("API buka URL WhatsApp tidak tersedia pada build Flet ini.")
 
         def kirim_nota_wa(ev):
             if not wa_digits:
-                show_snack(page, "Nomor WA pelanggan belum diisi di database.", "#d9534f")
+                msg = "Nomor WA pelanggan belum diisi di database."
+                lbl_info_cetak.color = "#d9534f"
+                lbl_info_cetak.value = msg
+                show_snack(page, msg, "#d9534f")
+                dlg_hasil.update()
                 return
+
             pesan = _susun_pesan_wa(
                 no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
             )
             url = f"https://wa.me/{wa_digits}?text={urllib.parse.quote(pesan)}"
-            try:
-                page.launch_url(url)
-                lbl_info_cetak.color = "#198754"
-                lbl_info_cetak.value = f"Membuka WhatsApp ke {wa_cust}..."
-            except Exception as ex:
+
+            async def _run():
+                try:
+                    await _buka_url_wa(url)
+                    lbl_info_cetak.color = "#198754"
+                    lbl_info_cetak.value = f"Membuka WhatsApp ke {wa_cust}..."
+                except Exception as ex:
+                    msg = f"Gagal membuka WhatsApp: {ex}"
+                    lbl_info_cetak.color = "#d9534f"
+                    lbl_info_cetak.value = msg
+                    show_snack(page, msg, "#d9534f")
+                dlg_hasil.update()
+
+            if hasattr(page, "run_task"):
+                page.run_task(_run)
+            else:
+                msg = "Gagal membuka WhatsApp: Page.run_task tidak tersedia."
                 lbl_info_cetak.color = "#d9534f"
-                lbl_info_cetak.value = f"Gagal membuka WhatsApp: {ex}"
-            dlg_hasil.update()
+                lbl_info_cetak.value = msg
+                show_snack(page, msg, "#d9534f")
+                dlg_hasil.update()
 
         actions_list = []
         if has_customer and wa_digits:
@@ -535,13 +700,20 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 spacing=6,
                 controls=[
                     ft.Text(nama_toko, weight=ft.FontWeight.BOLD, size=14, text_align=ft.TextAlign.CENTER),
-                    ft.Text(f"No. Struk: {no_struk}\nWaktu: {waktu_skr}\n{info_cust}", size=12, color="#495057"),
+                    ft.Text(
+                        f"No. Struk: {no_struk}\nWaktu: {waktu_skr}\n{info_cust}",
+                        size=12,
+                        color="#495057",
+                    ),
                     ft.Divider(height=6),
                     *item_rows,
                     ft.Divider(height=6),
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                        controls=[ft.Text("Total Belanja", size=13), ft.Text(f"Rp {total:,}", weight=ft.FontWeight.BOLD)],
+                        controls=[
+                            ft.Text("Total Belanja", size=13),
+                            ft.Text(f"Rp {total:,}", weight=ft.FontWeight.BOLD),
+                        ],
                     ),
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -596,10 +768,13 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
                 auto_print = database.get_setting("auto_print_receipt", "0") == "1"
                 status_cetak = ""
+                cetak_ok = True
                 if auto_print:
-                    _ok, status_cetak = cetak_nota_transaksi(
+                    cetak_ok, status_cetak = cetak_nota_transaksi(
                         no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
                     )
+                    if not cetak_ok:
+                        show_snack(page, status_cetak, "#d9534f")
 
                 tampilkan_hasil_penjualan(
                     no_struk,
@@ -610,6 +785,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                     waktu_skr,
                     cust_snapshot,
                     status_cetak,
+                    cetak_ok,
                 )
             except Exception as ex:
                 show_snack(page, f"Gagal menyimpan transaksi: {ex}", "#d9534f")
