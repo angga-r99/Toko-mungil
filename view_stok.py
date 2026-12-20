@@ -72,7 +72,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
             controls=[f_tgl_mulai, f_tgl_akhir],
         )
 
-        hasil_list = ft.ListView(height=250, spacing=6)
+        hasil_list = ft.Column(spacing=6)  # bukan ListView: scroll menyatu dengan dialog
         lbl_ringkasan = ft.Text(
             "Pilih periode lalu tekan 'Tampilkan Preview'.",
             size=12,
