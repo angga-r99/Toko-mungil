@@ -1,5 +1,7 @@
+import inspect
 import os
 import sys
+import urllib.parse
 from datetime import datetime
 import flet as ft
 import database
@@ -8,6 +10,7 @@ from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutu
 
 def build_view_kasir(page: ft.Page, on_data_changed=None):
     cart = {}
+    selected_customer = {"id": None, "nama": "", "no_wa": ""}
 
     search_field = ft.TextField(
         label="Cari barang / barcode...",
@@ -17,6 +20,178 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         expand=True,
     )
     list_hasil = ft.ListView(height=180, spacing=6)
+
+    # =========================================================================
+    # AUTOCOMPLETE PELANGGAN + TOMBOL TAMBAH PELANGGAN
+    # =========================================================================
+    customer_search_field = ft.TextField(
+        label="Pelanggan (ketik nama / WA)",
+        hint_text="Kosongkan untuk pembeli umum",
+        prefix_icon=ft.Icons.PERSON_SEARCH,
+        border_radius=10,
+        bgcolor=ft.Colors.WHITE,
+        dense=True,
+        expand=True,
+    )
+    customer_dropdown_list = ft.ListView(height=130, spacing=4)
+    customer_dropdown_box = ft.Container(
+        visible=False,
+        bgcolor=ft.Colors.WHITE,
+        border_radius=8,
+        padding=6,
+        border=ft.Border.all(1, "#CBD5E1"),
+        content=customer_dropdown_list,
+    )
+    lbl_pelanggan_aktif = ft.Text(
+        "Pelanggan: Umum (Tanpa data)",
+        size=12,
+        color="#495057",
+        weight=ft.FontWeight.W_500,
+    )
+
+    def _bersihkan_wa(nomor: str) -> str:
+        digits = "".join(ch for ch in (nomor or "") if ch.isdigit())
+        if digits.startswith("0"):
+            digits = "62" + digits[1:]
+        return digits
+
+    def _update_label_pelanggan():
+        if selected_customer["id"] is not None:
+            wa_part = f" ({selected_customer['no_wa']})" if selected_customer["no_wa"] else ""
+            lbl_pelanggan_aktif.value = f"Pelanggan terpilih: {selected_customer['nama']}{wa_part}"
+            lbl_pelanggan_aktif.color = "#198754"
+        else:
+            lbl_pelanggan_aktif.value = "Pelanggan: Umum (Tanpa data)"
+            lbl_pelanggan_aktif.color = "#495057"
+
+    def _pilih_pelanggan(cust_row):
+        cid, nama, no_wa = cust_row
+        selected_customer["id"] = cid
+        selected_customer["nama"] = nama
+        selected_customer["no_wa"] = no_wa or ""
+        customer_search_field.value = f"{nama} ({no_wa})" if no_wa else nama
+        customer_dropdown_box.visible = False
+        _update_label_pelanggan()
+        page.update()
+
+    def _clear_pelanggan(e=None):
+        selected_customer["id"] = None
+        selected_customer["nama"] = ""
+        selected_customer["no_wa"] = ""
+        customer_search_field.value = ""
+        customer_dropdown_box.visible = False
+        _update_label_pelanggan()
+        page.update()
+
+    def muat_dropdown_pelanggan(e=None, force_show=False):
+        kw = (customer_search_field.value or "").strip()
+        if not kw and not force_show:
+            customer_dropdown_box.visible = False
+            page.update()
+            return
+
+        get_cust = getattr(database, "get_customers", None)
+        if not callable(get_cust):
+            customer_dropdown_box.visible = False
+            page.update()
+            return
+
+        rows = get_cust(kw)
+        customer_dropdown_list.controls.clear()
+
+        if not rows:
+            customer_dropdown_list.controls.append(
+                ft.Text("Pelanggan tidak ditemukan. Klik '+' untuk menambah.", size=12, italic=True, color="#6c757d")
+            )
+        else:
+            for row in rows[:10]:
+                cid, nama, no_wa = row
+                customer_dropdown_list.controls.append(
+                    ft.Container(
+                        bgcolor="#F8FAFC",
+                        border_radius=6,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=7),
+                        border=ft.Border.all(1, "#E2E8F0"),
+                        on_click=lambda ev, r=row: _pilih_pelanggan(r),
+                        content=ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            controls=[
+                                ft.Text(nama, weight=ft.FontWeight.W_600, size=13, expand=True),
+                                ft.Text(no_wa or "-", size=12, color="#6c757d"),
+                            ],
+                        ),
+                    )
+                )
+
+        customer_dropdown_box.visible = True
+        page.update()
+
+    def buka_dialog_tambah_pelanggan(e=None):
+        f_nama = ft.TextField(
+            label="Nama Pelanggan",
+            value=(customer_search_field.value or "").strip(),
+            autofocus=True,
+            bgcolor=ft.Colors.WHITE,
+        )
+        f_wa = ft.TextField(
+            label="Nomor WA",
+            hint_text="Contoh: 081234567890",
+            keyboard_type=ft.KeyboardType.PHONE,
+            bgcolor=ft.Colors.WHITE,
+        )
+
+        def simpan_pelanggan(ev):
+            nama = (f_nama.value or "").strip()
+            wa = (f_wa.value or "").strip()
+            if not nama:
+                show_snack(page, "Nama pelanggan wajib diisi.", "#d9534f")
+                return
+            try:
+                database.add_customer(nama, wa)
+                rows = database.get_customers(nama)
+                match = next((r for r in rows if r[1].lower() == nama.lower()), None)
+                if match:
+                    _pilih_pelanggan(match)
+                else:
+                    selected_customer["id"] = None
+                    selected_customer["nama"] = nama
+                    selected_customer["no_wa"] = wa
+                    customer_search_field.value = f"{nama} ({wa})" if wa else nama
+                    customer_dropdown_box.visible = False
+                    _update_label_pelanggan()
+                    page.update()
+                tutup_dialog(page, dlg_cust)
+                show_snack(page, f"Pelanggan '{nama}' ditambahkan & dipilih.")
+                if on_data_changed:
+                    on_data_changed()
+            except Exception as ex:
+                show_snack(page, f"Gagal menambah pelanggan: {ex}", "#d9534f")
+
+        dlg_cust = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Tambah Pelanggan Baru"),
+            content=ft.Column(
+                tight=True,
+                width=360,
+                spacing=10,
+                controls=[f_nama, f_wa],
+            ),
+            actions=[
+                ft.TextButton("Batal", on_click=lambda ev: tutup_dialog(page, dlg_cust)),
+                ft.Button(
+                    "Simpan & Pilih",
+                    bgcolor="#198754",
+                    color=ft.Colors.WHITE,
+                    icon=ft.Icons.PERSON_ADD,
+                    on_click=simpan_pelanggan,
+                ),
+            ],
+        )
+        buka_dialog(page, dlg_cust)
+
+    customer_search_field.on_change = muat_dropdown_pelanggan
+    customer_search_field.on_focus = lambda e: muat_dropdown_pelanggan(force_show=True)
+
     list_keranjang = ft.Column(spacing=6)
     lbl_total = ft.Text("Rp 0", size=22, weight=ft.FontWeight.BOLD, color="#1F538D")
     bayar_field = make_money_field("Uang Bayar (Rp)")
@@ -24,19 +199,32 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
     def hitung_total():
         return sum(item["subtotal"] for item in cart.values())
 
+    def _simpan_transaksi_aman(items_snapshot, total, bayar):
+        sig = inspect.signature(database.save_transaction)
+        params = [p for p in sig.parameters.values() if p.kind != p.VAR_KEYWORD]
+        if len(params) >= 4:
+            return database.save_transaction(
+                items_snapshot, total, bayar, customer_id=selected_customer["id"]
+            ) if "customer_id" in sig.parameters else database.save_transaction(
+                items_snapshot, total, bayar, selected_customer["id"]
+            )
+        return database.save_transaction(items_snapshot, total, bayar)
+
     # =========================================================================
-    # FUNGSI PEMBUAT & PENCETAK NOTA (TERHUBUNG KE PENGATURAN PRINTER)
+    # FUNGSI PEMBUAT TEKS NOTA & PENCETAK NOTA
     # =========================================================================
-    def cetak_nota_transaksi(no_struk, items_snapshot, total, bayar, kembalian, waktu_str):
+    def _susun_teks_nota(no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None, include_printer=True):
         nama_toko = database.get_setting("store_name", "TOKO SERBA ADA")
         alamat_toko = database.get_setting("store_address", "")
         telp_toko = database.get_setting("store_phone", "")
-        printer_name = database.get_setting("printer_name", "Default Printer (System)")
+        printer_name = database.get_setting("printer_name", "Auto Connected Printer")
+
+        cust = cust_snapshot or selected_customer
+        nama_cust = cust.get("nama") or "Umum"
+        wa_cust = cust.get("no_wa") or ""
 
         lebar = 32
-        lines = [
-            nama_toko.center(lebar),
-        ]
+        lines = [nama_toko.center(lebar)]
         if alamat_toko:
             lines.append(alamat_toko.center(lebar))
         if telp_toko:
@@ -46,9 +234,13 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             "-" * lebar,
             f"No. Struk : {no_struk}",
             f"Waktu     : {waktu_str}",
-            f"Printer   : {printer_name}",
-            "-" * lebar,
+            f"Pelanggan : {nama_cust}",
         ])
+        if wa_cust:
+            lines.append(f"WA        : {wa_cust}")
+        if include_printer:
+            lines.append(f"Printer   : {printer_name}")
+        lines.append("-" * lebar)
 
         for it in items_snapshot:
             lines.append(str(it["nama"]))
@@ -68,8 +260,13 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             "Terima Kasih Atas Kunjungan Anda".center(lebar),
             "",
         ])
+        return "\n".join(lines)
 
-        nota_text = "\n".join(lines)
+    def cetak_nota_transaksi(no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None):
+        printer_name = database.get_setting("printer_name", "Auto Connected Printer")
+        nota_text = _susun_teks_nota(
+            no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot, include_printer=True
+        )
         folder = os.path.abspath("Nota")
         os.makedirs(folder, exist_ok=True)
         filepath = os.path.join(folder, f"{no_struk}.txt")
@@ -77,16 +274,44 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(nota_text)
 
-        # Kirim ke perintah cetak sistem jika berjalan di Windows
         if sys.platform == "win32":
             try:
                 os.startfile(filepath, "print")
                 return True, f"Nota dikirim ke printer ({printer_name}). File: {filepath}"
             except Exception as ex:
                 return False, f"Nota tersimpan di {filepath}, tapi gagal auto-print: {ex}"
-        else:
-            # Di Android / platform lain, file nota disimpan sebagai arsip teks
-            return True, f"Nota tersimpan di: {filepath}"
+        return True, f"Nota tersimpan di: {filepath}"
+
+    def _susun_pesan_wa(no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot):
+        nama_toko = database.get_setting("store_name", "TOKO SERBA ADA")
+        alamat_toko = database.get_setting("store_address", "")
+        telp_toko = database.get_setting("store_phone", "")
+        nama_cust = cust_snapshot.get("nama") or "Pelanggan"
+
+        lines = [f"*{nama_toko}*"]
+        if alamat_toko:
+            lines.append(alamat_toko)
+        if telp_toko:
+            lines.append(f"Telp: {telp_toko}")
+        lines.extend([
+            "",
+            f"Halo *{nama_cust}*, berikut nota belanja Anda:",
+            f"No. Struk: `{no_struk}`",
+            f"Waktu: {waktu_str}",
+            "--------------------------------",
+        ])
+        for it in items_snapshot:
+            lines.append(f"• {it['nama']}")
+            lines.append(f"  {it['qty']} x Rp {it['harga']:,} = Rp {it['subtotal']:,}")
+        lines.extend([
+            "--------------------------------",
+            f"*TOTAL: Rp {total:,}*",
+            f"Bayar: Rp {bayar:,}",
+            f"Kembali: Rp {kembalian:,}",
+            "",
+            "Terima kasih atas kunjungan Anda.",
+        ])
+        return "\n".join(lines)
 
     def refresh_keranjang():
         list_keranjang.controls.clear()
@@ -206,10 +431,19 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
     search_field.on_change = muat_hasil
 
     # =========================================================================
-    # DIALOG 2: DETAIL HASIL PENJUALAN (DENGAN TOMBOL CETAK NOTA)
+    # DIALOG 2: DETAIL HASIL PENJUALAN (CETAK NOTA + KIRIM WA BILA ADA PELANGGAN)
     # =========================================================================
-    def tampilkan_hasil_penjualan(no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, status_cetak=""):
+    def tampilkan_hasil_penjualan(
+        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot, status_cetak=""
+    ):
         nama_toko = database.get_setting("store_name", "TOKO SERBA ADA")
+        nama_cust = cust_snapshot.get("nama") or "Umum"
+        wa_cust = cust_snapshot.get("no_wa") or ""
+        wa_digits = _bersihkan_wa(wa_cust)
+        has_customer = cust_snapshot.get("id") is not None and bool(nama_cust) and nama_cust != "Umum"
+
+        info_cust = f"Pelanggan: {nama_cust}" + (f" ({wa_cust})" if wa_cust else "")
+
         lbl_info_cetak = ft.Text(
             status_cetak,
             size=11,
@@ -236,10 +470,54 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         ]
 
         def cetak_ulang(ev):
-            ok, msg = cetak_nota_transaksi(no_struk, items_snapshot, total, bayar, kembalian, waktu_skr)
+            ok, msg = cetak_nota_transaksi(
+                no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
+            )
             lbl_info_cetak.color = "#198754" if ok else "#d9534f"
             lbl_info_cetak.value = msg
             dlg_hasil.update()
+
+        def kirim_nota_wa(ev):
+            if not wa_digits:
+                show_snack(page, "Nomor WA pelanggan belum diisi di database.", "#d9534f")
+                return
+            pesan = _susun_pesan_wa(
+                no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
+            )
+            url = f"https://wa.me/{wa_digits}?text={urllib.parse.quote(pesan)}"
+            try:
+                page.launch_url(url)
+                lbl_info_cetak.color = "#198754"
+                lbl_info_cetak.value = f"Membuka WhatsApp ke {wa_cust}..."
+            except Exception as ex:
+                lbl_info_cetak.color = "#d9534f"
+                lbl_info_cetak.value = f"Gagal membuka WhatsApp: {ex}"
+            dlg_hasil.update()
+
+        actions_list = []
+        if has_customer and wa_digits:
+            actions_list.append(
+                ft.Button(
+                    "Kirim WA",
+                    icon=ft.Icons.CHAT,
+                    bgcolor="#198754",
+                    color=ft.Colors.WHITE,
+                    on_click=kirim_nota_wa,
+                )
+            )
+        actions_list.extend([
+            ft.OutlinedButton(
+                "Cetak Nota",
+                icon=ft.Icons.PRINT,
+                on_click=cetak_ulang,
+            ),
+            ft.Button(
+                "Selesai",
+                bgcolor="#1F538D",
+                color=ft.Colors.WHITE,
+                on_click=lambda e: tutup_dialog(page, dlg_hasil),
+            ),
+        ])
 
         dlg_hasil = ft.AlertDialog(
             modal=True,
@@ -257,7 +535,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 spacing=6,
                 controls=[
                     ft.Text(nama_toko, weight=ft.FontWeight.BOLD, size=14, text_align=ft.TextAlign.CENTER),
-                    ft.Text(f"No. Struk: {no_struk}\nWaktu: {waktu_skr}", size=12, color="#495057"),
+                    ft.Text(f"No. Struk: {no_struk}\nWaktu: {waktu_skr}\n{info_cust}", size=12, color="#495057"),
                     ft.Divider(height=6),
                     *item_rows,
                     ft.Divider(height=6),
@@ -279,19 +557,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                     lbl_info_cetak,
                 ],
             ),
-            actions=[
-                ft.OutlinedButton(
-                    "Cetak Nota",
-                    icon=ft.Icons.PRINT,
-                    on_click=cetak_ulang,
-                ),
-                ft.Button(
-                    "Selesai",
-                    bgcolor="#1F538D",
-                    color=ft.Colors.WHITE,
-                    on_click=lambda e: tutup_dialog(page, dlg_hasil),
-                ),
-            ],
+            actions=actions_list,
         )
         buka_dialog(page, dlg_hasil)
 
@@ -313,29 +579,37 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
         kembalian_est = bayar - total
         items_snapshot = [dict(it) for it in cart.values()]
+        cust_snapshot = dict(selected_customer)
 
         def konfirmasi_simpan(ev):
             tutup_dialog(page, dlg_konfirmasi)
             try:
-                no_struk, kembalian = database.save_transaction(items_snapshot, total, bayar)
+                no_struk, kembalian = _simpan_transaksi_aman(items_snapshot, total, bayar)
                 waktu_skr = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 cart.clear()
                 bayar_field.value = ""
+                _clear_pelanggan()
                 refresh_keranjang()
                 muat_hasil()
                 if on_data_changed:
                     on_data_changed()
 
-                # Cek pengaturan auto-print nota
                 auto_print = database.get_setting("auto_print_receipt", "0") == "1"
                 status_cetak = ""
                 if auto_print:
                     _ok, status_cetak = cetak_nota_transaksi(
-                        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr
+                        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
                     )
 
                 tampilkan_hasil_penjualan(
-                    no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, status_cetak
+                    no_struk,
+                    items_snapshot,
+                    total,
+                    bayar,
+                    kembalian,
+                    waktu_skr,
+                    cust_snapshot,
+                    status_cetak,
                 )
             except Exception as ex:
                 show_snack(page, f"Gagal menyimpan transaksi: {ex}", "#d9534f")
@@ -350,6 +624,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             )
             for it in items_snapshot
         ]
+        nama_cust_prev = cust_snapshot.get("nama") or "Umum"
 
         dlg_konfirmasi = ft.AlertDialog(
             modal=True,
@@ -360,7 +635,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 width=360,
                 spacing=6,
                 controls=[
-                    ft.Text("Pastikan data transaksi sudah benar:", size=12, color="#495057"),
+                    ft.Text(f"Pelanggan: {nama_cust_prev}", size=12, weight=ft.FontWeight.W_600, color="#1F538D"),
                     ft.Divider(height=4),
                     *preview_items,
                     ft.Divider(height=4),
@@ -401,6 +676,27 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             spacing=10,
             controls=[
                 ft.Text("Kasir (POS)", size=18, weight=ft.FontWeight.BOLD, color="#1F538D"),
+                ft.Row(
+                    spacing=6,
+                    controls=[
+                        customer_search_field,
+                        ft.IconButton(
+                            icon=ft.Icons.PERSON_ADD,
+                            icon_color="#FFFFFF",
+                            bgcolor="#198754",
+                            tooltip="Tambah Pelanggan",
+                            on_click=buka_dialog_tambah_pelanggan,
+                        ),
+                        ft.IconButton(
+                            icon=ft.Icons.CLOSE,
+                            icon_color="#6c757d",
+                            tooltip="Kosongkan Pelanggan (Umum)",
+                            on_click=_clear_pelanggan,
+                        ),
+                    ],
+                ),
+                customer_dropdown_box,
+                lbl_pelanggan_aktif,
                 search_field,
                 list_hasil,
                 ft.Divider(height=10),
@@ -449,5 +745,6 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
     def refresh():
         muat_hasil()
         refresh_keranjang()
+        _update_label_pelanggan()
 
     return view, refresh

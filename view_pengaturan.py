@@ -4,6 +4,8 @@ import flet as ft
 import database
 from utils import show_snack, buka_dialog, tutup_dialog, get_storage_dir
 
+AUTO_PRINTER_MODE = "Auto Connected Printer"
+
 
 def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     # =========================================================================
@@ -26,54 +28,22 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     )
 
     # =========================================================================
-    # 2. PENGATURAN PRINTER NOTA
+    # 2. PENGATURAN PRINTER NOTA (OTOMATIS KE PRINTER TERSAMBUNG)
     # =========================================================================
-    saved_printer = database.get_setting("printer_name", "Default Printer (System)")
-    printer_options = [
-        "Default Printer (System)",
-        "Thermal 58mm (Bluetooth/USB)",
-        "Thermal 80mm (Bluetooth/USB)",
-        "POS-58",
-        "POS-80",
-        "Microsoft Print to PDF",
-    ]
-    if saved_printer and saved_printer not in printer_options:
-        printer_options.append(saved_printer)
-
-    dd_printer = ft.Dropdown(
-        label="Pilih Printer Nota",
-        value=saved_printer,
-        options=[ft.dropdown.Option(p) for p in printer_options],
-        bgcolor=ft.Colors.WHITE,
-    )
-    f_printer_custom = ft.TextField(
-        label="Atau Nama Printer Kustom (opsional)",
-        hint_text="Misal: RPP02N / Epson TM-T82",
-        bgcolor=ft.Colors.WHITE,
-    )
     chk_auto_print = ft.Checkbox(
         label="Print nota otomatis saat klik Bayar di Kasir (POS)",
         value=database.get_setting("auto_print_receipt", "0") == "1",
     )
 
     def simpan_semua(e):
-        printer_aktif = (
-            (f_printer_custom.value or "").strip()
-            or dd_printer.value
-            or "Default Printer (System)"
-        )
         database.set_setting("store_name", (set_nama.value or "").strip())
         database.set_setting("store_address", (set_alamat.value or "").strip())
         database.set_setting("store_phone", (set_telp.value or "").strip())
-        database.set_setting("printer_name", printer_aktif)
+        database.set_setting("printer_name", AUTO_PRINTER_MODE)
         database.set_setting("auto_print_receipt", "1" if chk_auto_print.value else "0")
 
-        if printer_aktif not in [opt.key for opt in dd_printer.options]:
-            dd_printer.options.append(ft.dropdown.Option(printer_aktif))
-        dd_printer.value = printer_aktif
-        f_printer_custom.value = ""
         page.update()
-        show_snack(page, "Pengaturan toko & printer berhasil disimpan.")
+        show_snack(page, "Pengaturan toko & print otomatis berhasil disimpan.")
 
     # =========================================================================
     # 3. MANAJEMEN DATABASE (Export / Import / Clear Auto-Export)
@@ -200,7 +170,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             title=ft.Text("Konfirmasi Clear Database"),
             content=ft.Text(
                 "Seluruh data produk, stok, transaksi, dan arus kas akan dikosongkan.\n"
-                "Pengaturan toko & printer tetap aman.\n\n"
+                "Pengaturan toko & print otomatis tetap aman.\n\n"
                 "Aplikasi akan otomatis meng-export backup (.db) ke folder Backup/ sebelum menghapus data. Lanjutkan?"
             ),
             actions=[
@@ -228,8 +198,23 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                 set_telp,
                 ft.Divider(height=8),
                 ft.Text("Printer Nota", size=15, weight=ft.FontWeight.BOLD, color="#1F538D"),
-                dd_printer,
-                f_printer_custom,
+                ft.Container(
+                    padding=10,
+                    border_radius=8,
+                    bgcolor="#EEF3F8",
+                    content=ft.Row(
+                        spacing=8,
+                        controls=[
+                            ft.Icon(ft.Icons.PRINT, color="#1F538D", size=18),
+                            ft.Text(
+                                "Otomatis menggunakan printer yang sedang tersambung di perangkat.",
+                                size=12,
+                                color="#334155",
+                                expand=True,
+                            ),
+                        ],
+                    ),
+                ),
                 chk_auto_print,
                 ft.Button(
                     "Simpan Pengaturan",

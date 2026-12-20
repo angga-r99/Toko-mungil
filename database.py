@@ -38,7 +38,8 @@ def init_db():
         kembalian INTEGER NOT NULL,
         status TEXT DEFAULT 'SELESAI',
         keterangan_batal TEXT,
-        tanggal_batal TEXT
+        tanggal_batal TEXT,
+        customer_id INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS transaction_items (
@@ -71,6 +72,13 @@ def init_db():
         FOREIGN KEY (product_id) REFERENCES products(id)
     );
 
+    CREATE TABLE IF NOT EXISTS customers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nama TEXT NOT NULL,
+        no_wa TEXT DEFAULT '',
+        is_deleted INTEGER DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -95,6 +103,13 @@ def init_db():
         cur.execute("ALTER TABLE transactions ADD COLUMN keterangan_batal TEXT")
     if "tanggal_batal" not in trx_cols:
         cur.execute("ALTER TABLE transactions ADD COLUMN tanggal_batal TEXT")
+    if "customer_id" not in trx_cols:
+        cur.execute("ALTER TABLE transactions ADD COLUMN customer_id INTEGER")
+
+    cur.execute("PRAGMA table_info(customers)")
+    cust_cols = {row[1] for row in cur.fetchall()}
+    if cust_cols and "is_deleted" not in cust_cols:
+        cur.execute("ALTER TABLE customers ADD COLUMN is_deleted INTEGER DEFAULT 0")
 
     conn.commit()
     conn.close()
@@ -161,6 +176,16 @@ def set_setting(key, value):
     )
     conn.commit()
     conn.close()
+
+
+def get_product_buy_price(product_id):
+    """Mengambil harga beli (HPP satuan) produk berdasarkan ID."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT COALESCE(harga_beli, 0) FROM products WHERE id = ?", (product_id,))
+    row = cur.fetchone()
+    conn.close()
+    return int(row[0]) if row else 0
 
 
 def search_products(keyword="", limit=15):
@@ -524,7 +549,7 @@ def write_off_stock(prod_id, jumlah, keterangan):
         conn.close()
 
 
-def save_transaction(cart_items, total_belanja, bayar):
+def save_transaction(cart_items, total_belanja, bayar, customer_id=None):
     kembalian = bayar - total_belanja
     no_struk = f"INV-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
 
@@ -532,8 +557,12 @@ def save_transaction(cart_items, total_belanja, bayar):
     cur = conn.cursor()
     try:
         cur.execute(
-            "INSERT INTO transactions (no_struk, total_belanja, bayar, kembalian, status) VALUES (?, ?, ?, ?, 'SELESAI')",
-            (no_struk, total_belanja, bayar, kembalian),
+            """
+            INSERT INTO transactions
+                (no_struk, total_belanja, bayar, kembalian, status, customer_id)
+            VALUES (?, ?, ?, ?, 'SELESAI', ?)
+            """,
+            (no_struk, total_belanja, bayar, kembalian, customer_id),
         )
         trx_id = cur.lastrowid
 
@@ -804,6 +833,198 @@ def get_sales_report(start_date, end_date):
     return jumlah_transaksi, total_qty, total_penjualan, items
 
 
+def get_operational_expense(start_date, end_date):
+    """Total pengeluaran kas kategori 'Operasional' pada rentang tanggal (inklusif)."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT COALESCE(SUM(ABS(nominal)), 0)
+        FROM cash_flow
+        WHERE tipe = 'keluar'
+          AND LOWER(TRIM(kategori)) = 'operasional'
+          AND date(tanggal) BETWEEN date(?) AND date(?)
+        """,
+        (start_date, end_date),
+    )
+    val = cur.fetchone()[0]
+    conn.close()
+    return int(val or 0)
+
+
+def get_write_off_value(start_date, end_date):
+    """Total nilai barang rusak / write-off (qty * harga_beli) pada rentang tanggal."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT COALESCE(SUM(ABS(sl.qty_perubahan) * COALESCE(p.harga_beli, 0)), 0)
+        FROM stock_logs sl
+        JOIN products p ON p.id = sl.product_id
+        WHERE sl.tipe = 'write_off'
+          AND date(sl.tanggal) BETWEEN date(?) AND date(?)
+        """,
+        (start_date, end_date),
+    )
+    val = cur.fetchone()[0]
+    conn.close()
+    return int(val or 0)
+
+
+def get_customers(keyword=""):
+    conn = get_connection()
+    cur = conn.cursor()
+    if keyword:
+        pola = f"%{keyword}%"
+        cur.execute(
+            """
+            SELECT id, nama, COALESCE(no_wa, '')
+            FROM customers
+            WHERE COALESCE(is_deleted, 0) = 0
+              AND (nama LIKE ? OR COALESCE(no_wa, '') LIKE ?)
+            ORDER BY nama ASC
+            """,
+            (pola, pola),
+        )
+    else:
+        cur.execute(
+            """
+            SELECT id, nama, COALESCE(no_wa, '')
+            FROM customers
+            WHERE COALESCE(is_deleted, 0) = 0
+            ORDER BY nama ASC
+            """
+        )
+    rows = cur.fetchall()
+    conn.close()
+    return rows
+
+
+def get_customers_with_sales(keyword="", start_date=None, end_date=None):
+    """
+    Mengembalikan daftar pelanggan aktif beserta:
+    (id, nama, no_wa, total_all_time, trx_all_time, total_range, trx_range)
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute("PRAGMA table_info(transactions)")
+    trx_cols = {row[1] for row in cur.fetchall()}
+    has_customer_id = "customer_id" in trx_cols
+
+    where_cust = ["COALESCE(c.is_deleted, 0) = 0"]
+    params_cust = []
+    if keyword:
+        pola = f"%{keyword}%"
+        where_cust.append("(c.nama LIKE ? OR COALESCE(c.no_wa, '') LIKE ?)")
+        params_cust.extend([pola, pola])
+
+    cur.execute(
+        f"""
+        SELECT c.id, c.nama, COALESCE(c.no_wa, '')
+        FROM customers c
+        WHERE {' AND '.join(where_cust)}
+        ORDER BY c.nama ASC
+        """,
+        params_cust,
+    )
+    customers = cur.fetchall()
+    if not customers:
+        conn.close()
+        return []
+
+    all_stats = {}
+    range_stats = {}
+
+    if has_customer_id:
+        cur.execute(
+            """
+            SELECT
+                customer_id,
+                COUNT(*),
+                COALESCE(SUM(total_belanja), 0)
+            FROM transactions
+            WHERE customer_id IS NOT NULL
+              AND COALESCE(status, 'SELESAI') = 'SELESAI'
+            GROUP BY customer_id
+            """
+        )
+        for cid, cnt, total in cur.fetchall():
+            all_stats[cid] = (int(total or 0), int(cnt or 0))
+
+        if start_date and end_date:
+            cur.execute(
+                """
+                SELECT
+                    customer_id,
+                    COUNT(*),
+                    COALESCE(SUM(total_belanja), 0)
+                FROM transactions
+                WHERE customer_id IS NOT NULL
+                  AND COALESCE(status, 'SELESAI') = 'SELESAI'
+                  AND date(tanggal) BETWEEN date(?) AND date(?)
+                GROUP BY customer_id
+                """,
+                (start_date, end_date),
+            )
+            for cid, cnt, total in cur.fetchall():
+                range_stats[cid] = (int(total or 0), int(cnt or 0))
+
+    conn.close()
+
+    result = []
+    for cid, nama, no_wa in customers:
+        all_total, all_cnt = all_stats.get(cid, (0, 0))
+        rng_total, rng_cnt = range_stats.get(cid, (0, 0))
+        result.append((cid, nama, no_wa, all_total, all_cnt, rng_total, rng_cnt))
+    return result
+
+
+def add_customer(nama, no_wa=""):
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "INSERT INTO customers (nama, no_wa, is_deleted) VALUES (?, ?, 0)",
+            (nama.strip(), (no_wa or "").strip()),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def update_customer(cust_id, nama, no_wa=""):
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "UPDATE customers SET nama = ?, no_wa = ? WHERE id = ?",
+            (nama.strip(), (no_wa or "").strip(), cust_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def delete_customer(cust_id):
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("UPDATE customers SET is_deleted = 1 WHERE id = ?", (cust_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def export_database(dest_path):
     """Menyalin file database saat ini ke path tujuan sebagai backup."""
     shutil.copy2(DB_NAME, dest_path)
@@ -830,7 +1051,7 @@ def import_database(src_path):
 
 def clear_database():
     """
-    Mengosongkan seluruh data produk, stok, transaksi, dan arus kas.
+    Mengosongkan seluruh data produk, stok, transaksi, arus kas, dan pelanggan.
     Pengaturan toko, printer, dan ukuran font di tabel 'settings' tetap dipertahankan.
     """
     conn = get_connection()
@@ -840,10 +1061,11 @@ def clear_database():
         cur.execute("DELETE FROM transactions")
         cur.execute("DELETE FROM stock_logs")
         cur.execute("DELETE FROM cash_flow")
+        cur.execute("DELETE FROM customers")
         cur.execute("DELETE FROM products")
         cur.execute(
             "DELETE FROM sqlite_sequence WHERE name IN ('products', 'transactions',"
-            " 'transaction_items', 'stock_logs', 'cash_flow')"
+            " 'transaction_items', 'stock_logs', 'cash_flow', 'customers')"
         )
         conn.commit()
     except Exception:
