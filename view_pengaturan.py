@@ -25,17 +25,10 @@ def _is_android() -> bool:
     return "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop")
 
 
-# Scan Bluetooth langsung tidak bisa dilakukan dari APK Flet (tanpa jnius).
-# Jalur Bluetooth di BukuTuku memakai aplikasi perantara RawBT (gratis,
-# Play Store): BukuTuku mengirim payload ESC/POS ke RawBT lewat intent
-# link, RawBT yang mencetak ke printer Bluetooth yang sudah dipairing.
-# Pairing printer dilakukan di Pengaturan Bluetooth Android.
-
-
-def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, paper_mm: int, page=None) -> tuple[bool, str]:
+def _teks_test_print(paper_mm: int, mode: str, mac: str, name: str, ip: str) -> str:
     lebar = 32 if paper_mm == 58 else 48
     toko = _get_setting("store_name", "TOKO SERBA ADA")
-    teks = (
+    return (
         f"{toko.center(lebar)}\n"
         f"{'TEST PRINT'.center(lebar)}\n"
         f"{'-' * lebar}\n"
@@ -44,6 +37,71 @@ def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, pape
         f"Printer: {name or mac or ip or '-'}\n"
         f"{'-' * lebar}\n\n\n"
     )
+
+
+def _url_rawbt(payload: bytes) -> str:
+    import base64
+
+    b64 = base64.b64encode(payload).decode("ascii")
+    return f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
+
+
+def _perangkat_bt_paired():
+    """Kembalikan (ok, devices, pesan). devices = list[(nama, mac)]."""
+    try:
+        from jnius import autoclass
+    except Exception:
+        return False, [], "Pindai Bluetooth hanya tersedia di HP Android (build dengan Pyjnius)."
+    try:
+        BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
+        adapter = BluetoothAdapter.getDefaultAdapter()
+        if adapter is None:
+            return False, [], "Perangkat ini tidak mendukung Bluetooth."
+        if not adapter.isEnabled():
+            return False, [], "Bluetooth mati. Nyalakan dulu di Pengaturan Bluetooth."
+        paired = adapter.getBondedDevices()
+        devices = []
+        for d in paired.toArray():
+            try:
+                nama = d.getName() or "(tanpa nama)"
+            except Exception:
+                nama = "(tanpa nama)"
+            try:
+                mac = d.getAddress() or ""
+            except Exception:
+                mac = ""
+            if mac:
+                devices.append((nama, mac))
+        return True, devices, f"{len(devices)} perangkat terpairing ditemukan."
+    except Exception as ex:
+        if "permission" in str(ex).lower():
+            return False, [], "Izin Bluetooth belum diberikan. Ketuk Izinkan di dialog, lalu ketuk Pindai lagi."
+        return False, [], f"Gagal membaca perangkat Bluetooth: {ex}"
+
+
+def _minta_izin_bluetooth() -> str:
+    """Minta izin BLUETOOTH_CONNECT bila belum diberikan.
+    Kembalikan: 'diberikan' / 'diminta' / 'tidak-diketahui'."""
+    try:
+        import os
+
+        from jnius import autoclass
+
+        host_cls = os.getenv("MAIN_ACTIVITY_HOST_CLASS_NAME")
+        if not host_cls:
+            return "tidak-diketahui"
+        activity = autoclass(host_cls).mActivity
+        perm = "android.permission.BLUETOOTH_CONNECT"
+        if activity.checkSelfPermission(perm) == 0:
+            return "diberikan"
+        activity.requestPermissions([perm], 1001)
+        return "diminta"
+    except Exception:
+        return "tidak-diketahui"
+
+
+def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, paper_mm: int) -> tuple[bool, str]:
+    teks = _teks_test_print(paper_mm, mode, mac, name, ip)
     payload = b"\x1b\x40" + teks.encode("utf-8", errors="replace") + b"\x1d\x56\x00"
 
     if mode == "tcp":
@@ -60,20 +118,9 @@ def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, pape
         return False, "Test print USB belum didukung pada build APK Flet ini."
 
     if mode == "bluetooth":
-        if page is None:
-            return False, "Test print Bluetooth butuh halaman aktif."
-        import base64
-
-        b64 = base64.b64encode(payload).decode("ascii")
-        url = f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
-        fn = getattr(page, "launch_url", None)
-        if not callable(fn):
-            return False, "Tidak bisa membuka RawBT di perangkat ini."
-        try:
-            fn(url)
-        except Exception as ex:
-            return False, f"Gagal membuka RawBT: {ex}. Pastikan RawBT terpasang dari Play Store."
-        return True, "Test print dikirim ke RawBT — pilih printer Bluetooth di RawBT bila diminta."
+        # Dibuka lewat aksi OpenUrl pada tombol TEST PRINT (lihat
+        # _perbarui_aksi_test_print); tidak bisa dibuka dari kode.
+        return True, "Membuka RawBT…"
 
     return False, "Mode printer belum didukung pada build ini."
 
@@ -84,6 +131,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         "paper": int(_get_setting("printer_paper_mm", "58") or "58"),
         "mac": (_get_setting("printer_mac", "") or "").upper(),
         "name": _get_setting("printer_name", "") or "",
+        "bt_devices": [],
     }
     if state["mode"] not in ("bluetooth", "usb", "tcp"):
         state["mode"] = "tcp"
@@ -182,15 +230,11 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     )
     panel_tcp = ft.Column(spacing=8, visible=state["mode"] == "tcp", controls=[f_printer_ip, f_printer_port])
 
-    def muat_perangkat_bluetooth(request_if_off: bool = False):
+    def _render_bt_devices():
         list_bt_devices.controls.clear()
         nama_tersimpan = (f_bt_name.value or state["name"]).strip()
         mac_tersimpan = (f_bt_mac.value or state["mac"]).strip().upper()
         if nama_tersimpan or mac_tersimpan:
-            lbl_bt_info.value = (
-                "Printer Bluetooth terpilih tersimpan di bawah. Pairing dilakukan di "
-                "Pengaturan Bluetooth Android; pencetakan lewat aplikasi RawBT."
-            )
             list_bt_devices.controls.append(
                 ft.Container(
                     bgcolor="#EAF7EE",
@@ -214,36 +258,45 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                     ),
                 )
             )
-        else:
-            lbl_bt_info.value = (
-                "Belum ada printer Bluetooth dipilih. Pairing printer di Pengaturan "
-                "Bluetooth Android, lalu isi nama/MAC di bawah — atau biarkan RawBT "
-                "memilih printer saat mencetak."
+        for nama, mac in state.get("bt_devices", []):
+            def _pilih(nama_p=nama, mac_p=mac):
+                def handler(ev):
+                    f_bt_name.value = nama_p
+                    f_bt_mac.value = mac_p
+                    state["name"] = nama_p
+                    state["mac"] = mac_p
+                    _set_setting("printer_name", nama_p)
+                    _set_setting("printer_mac", mac_p)
+                    lbl_bt_info.value = f"Printer dipilih: {nama_p} ({mac_p})."
+                    lbl_bt_info.color = "#198754"
+                    _render_bt_devices()
+                    page.update()
+                    show_snack(page, f"Printer '{nama_p}' dipilih.")
+                return handler
+
+            list_bt_devices.controls.append(
+                ft.Container(
+                    bgcolor=ft.Colors.WHITE,
+                    border_radius=8,
+                    padding=10,
+                    border=ft.Border.all(1, "#E2E8F0"),
+                    on_click=_pilih(),
+                    content=ft.Row(
+                        spacing=8,
+                        controls=[
+                            ft.Icon(ft.Icons.PRINT, color="#1F538D"),
+                            ft.Column(
+                                spacing=1,
+                                expand=True,
+                                controls=[
+                                    ft.Text(nama, weight=ft.FontWeight.W_600, size=13),
+                                    ft.Text(mac, size=12, color="#495057"),
+                                ],
+                            ),
+                        ],
+                    ),
+                )
             )
-        lbl_bt_info.color = "#6c757d"
-
-        def _buka_bt_settings(ev):
-            url = "intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end"
-            fn = getattr(page, "launch_url", None)
-            if callable(fn):
-                try:
-                    fn(url)
-                    return
-                except Exception:
-                    pass
-            show_snack(page, "Buka manual: Pengaturan > Bluetooth di HP.", "#1F538D")
-
-        def _buka_playstore_rawbt(ev):
-            url = "https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter"
-            fn = getattr(page, "launch_url", None)
-            if callable(fn):
-                try:
-                    fn(url)
-                    return
-                except Exception:
-                    pass
-            show_snack(page, "Cari 'RawBT' di Play Store.", "#1F538D")
-
         list_bt_devices.controls.extend([
             ft.Row(
                 spacing=8,
@@ -254,7 +307,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                         bgcolor="#1F538D",
                         color=ft.Colors.WHITE,
                         expand=True,
-                        on_click=_buka_bt_settings,
+                        action=ft.OpenUrl("intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end"),
                     ),
                     ft.Button(
                         "Pasang RawBT",
@@ -262,7 +315,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                         bgcolor="#198754",
                         color=ft.Colors.WHITE,
                         expand=True,
-                        on_click=_buka_playstore_rawbt,
+                        action=ft.OpenUrl("https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter"),
                     ),
                 ],
             ),
@@ -276,6 +329,29 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         ])
         page.update()
 
+    def muat_perangkat_bluetooth(request_if_off: bool = False):
+        lbl_bt_info.value = (
+            "Ketuk Pindai untuk melihat printer Bluetooth yang terpairing, "
+            "lalu ketuk salah satu untuk memilihnya."
+        )
+        lbl_bt_info.color = "#6c757d"
+        _render_bt_devices()
+
+    def pindai_perangkat_bt(e=None):
+        izin = _minta_izin_bluetooth()
+        if izin == "diminta":
+            lbl_bt_info.value = "Izin Bluetooth diminta — ketuk Izinkan di dialog yang muncul, lalu ketuk Pindai lagi."
+            lbl_bt_info.color = "#1F538D"
+            page.update()
+            return
+        ok, devices, msg = _perangkat_bt_paired()
+        lbl_bt_info.value = msg
+        lbl_bt_info.color = "#198754" if ok else "#d9534f"
+        if ok:
+            state["bt_devices"] = devices
+        _render_bt_devices()
+        page.update()
+
     def pilih_mode_printer(mode: str):
         state["mode"] = mode
         panel_bt.visible = mode == "bluetooth"
@@ -283,6 +359,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         panel_tcp.visible = mode == "tcp"
         _style_mode_buttons()
         _set_setting("printer_mode", mode)
+        _perbarui_aksi_test_print()
         if mode == "bluetooth":
             muat_perangkat_bluetooth(request_if_off=False)
         else:
@@ -292,6 +369,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         state["paper"] = mm
         _style_paper_buttons()
         _set_setting("printer_paper_mm", str(mm))
+        _perbarui_aksi_test_print()
         page.update()
 
     btn_mode_bt = ft.Button("BT", icon=ft.Icons.BLUETOOTH, expand=True, on_click=lambda e: pilih_mode_printer("bluetooth"))
@@ -309,6 +387,15 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         on_click=lambda e: muat_perangkat_bluetooth(request_if_off=False),
     )
 
+    btn_pindai_bt = ft.Button(
+        "Pindai Perangkat Bluetooth",
+        icon=ft.Icons.BLUETOOTH,
+        bgcolor="#1F538D",
+        color=ft.Colors.WHITE,
+        expand=True,
+        on_click=pindai_perangkat_bt,
+    )
+
     panel_bt.controls = [
         ft.Row(
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -319,10 +406,15 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         ),
         f_bt_name,
         f_bt_mac,
+        btn_pindai_bt,
         list_bt_devices,
     ]
 
     def do_test_print(e):
+        if state["mode"] == "bluetooth":
+            # Aksi OpenUrl pada tombol sudah membuka RawBT.
+            show_snack(page, "Membuka RawBT…", "#198754")
+            return
         try:
             port_val = int((f_printer_port.value or "9100").strip() or "9100")
         except ValueError:
@@ -334,9 +426,22 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             ip=(f_printer_ip.value or "").strip(),
             port=port_val,
             paper_mm=state["paper"],
-            page=page,
         )
         show_snack(page, msg, "#198754" if ok else "#d9534f")
+
+    def _perbarui_aksi_test_print():
+        if state["mode"] == "bluetooth":
+            teks = _teks_test_print(
+                state["paper"],
+                "bluetooth",
+                (f_bt_mac.value or state["mac"]).strip().upper(),
+                (f_bt_name.value or state["name"]).strip(),
+                (f_printer_ip.value or "").strip(),
+            )
+            payload = b"\x1b\x40" + teks.encode("utf-8", errors="replace") + b"\x1d\x56\x00"
+            btn_test_print.action = ft.OpenUrl(_url_rawbt(payload))
+        else:
+            btn_test_print.action = None
 
     def simpan_semua(e):
         try:
@@ -364,12 +469,23 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         if not ok:
             show_snack(page, "Fungsi set_setting/save_setting di database.py belum ada.", "#d9534f")
             return
+        _perbarui_aksi_test_print()
         show_snack(page, "Pengaturan tersimpan.")
         if callable(on_data_changed):
             on_data_changed()
 
     _style_mode_buttons()
     _style_paper_buttons()
+
+    btn_test_print = ft.Button(
+        "TEST PRINT",
+        icon=ft.Icons.PRINT,
+        bgcolor="#1F538D",
+        color=ft.Colors.WHITE,
+        on_click=do_test_print,
+    )
+
+    _perbarui_aksi_test_print()
 
     view = ft.Container(
         padding=12,
@@ -398,13 +514,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                             panel_bt,
                             panel_usb,
                             panel_tcp,
-                            ft.Button(
-                                "TEST PRINT",
-                                icon=ft.Icons.PRINT,
-                                bgcolor="#1F538D",
-                                color=ft.Colors.WHITE,
-                                on_click=do_test_print,
-                            ),
+                            btn_test_print,
                         ],
                     ),
                 ),
@@ -454,6 +564,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         panel_tcp.visible = state["mode"] == "tcp"
         _style_mode_buttons()
         _style_paper_buttons()
+        _perbarui_aksi_test_print()
         if state["mode"] == "bluetooth":
             muat_perangkat_bluetooth(request_if_off=False)
         else:

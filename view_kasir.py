@@ -285,9 +285,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         with socket.create_connection((ip, port), timeout=timeout) as sock:
             sock.sendall(payload)
 
-    def cetak_nota_transaksi(
-        no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None, page=None
-    ):
+    def _payload_escpos(no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None):
         nota_text = _susun_teks_nota(
             no_struk,
             items_snapshot,
@@ -298,29 +296,27 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             cust_snapshot,
             include_printer=True,
         )
-        escpos_payload = b"\x1b\x40" + nota_text.encode("utf-8", errors="replace") + b"\n\n\n\x1d\x56\x00"
+        return b"\x1b\x40" + nota_text.encode("utf-8", errors="replace") + b"\n\n\n\x1d\x56\x00"
+
+    def _url_rawbt(payload: bytes) -> str:
+        import base64
+
+        b64 = base64.b64encode(payload).decode("ascii")
+        return f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
+
+    def cetak_nota_transaksi(
+        no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot=None
+    ):
+        escpos_payload = _payload_escpos(
+            no_struk, items_snapshot, total, bayar, kembalian, waktu_str, cust_snapshot
+        )
 
         mode_printer = (database.get_setting("printer_mode", "tcp") or "tcp").strip().lower()
 
-        # 0. Bluetooth: kirim payload ESC/POS ke aplikasi RawBT (gratis,
-        # Play Store) lewat intent link. RawBT yang mencetak ke printer
-        # Bluetooth yang sudah dipairing. Scan Bluetooth langsung tidak
-        # bisa dilakukan dari APK Flet (tanpa jnius).
+        # 0. Bluetooth: dicetak lewat tombol Cetak Nota (aksi OpenUrl ke
+        # RawBT) — tautan tidak bisa dibuka dari kode tanpa ketukan pengguna.
         if mode_printer == "bluetooth":
-            if page is None:
-                return False, "Cetak Bluetooth butuh halaman aktif. Gunakan tombol Cetak Nota di dialog hasil."
-            import base64
-
-            b64 = base64.b64encode(escpos_payload).decode("ascii")
-            rawbt_url = f"intent:base64,{b64}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end"
-            fn = getattr(page, "launch_url", None)
-            if not callable(fn):
-                return False, "Tidak bisa membuka RawBT di perangkat ini."
-            try:
-                fn(rawbt_url)
-            except Exception as ex:
-                return False, f"Gagal membuka RawBT: {ex}. Pastikan RawBT terpasang dari Play Store."
-            return True, "Nota dikirim ke RawBT — pilih printer Bluetooth di RawBT bila diminta."
+            return False, "Cetak Bluetooth lewat tombol Cetak Nota (RawBT)."
 
         printer_ip = (database.get_setting("printer_ip", "") or "").strip()
         printer_port_raw = (database.get_setting("printer_port", "9100") or "9100").strip()
@@ -577,116 +573,73 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
         def cetak_ulang(ev):
             ok, msg = cetak_nota_transaksi(
-                no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot, page=page
+                no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
             )
             lbl_info_cetak.color = "#198754" if ok else "#d9534f"
             lbl_info_cetak.value = msg
             show_snack(page, msg, "#198754" if ok else "#d9534f")
             dlg_hasil.update()
 
-        async def _salin_clipboard(pesan: str) -> bool:
-            for clip_attr in ("set_clipboard", "set_clipboard_async"):
-                clip_fn = getattr(page, clip_attr, None)
-                if callable(clip_fn):
-                    try:
-                        res = clip_fn(pesan)
-                        if inspect.isawaitable(res):
-                            await res
-                        return True
-                    except Exception:
-                        pass
-            return False
+        # Flet 1.x tidak lagi punya page.launch_url — tautan dibuka lewat
+        # aksi OpenUrl pada tombol (dijalankan klien di dalam ketukan pengguna).
+        btn_kirim_wa = ft.Button(
+            "Kirim WA",
+            icon=ft.Icons.CHAT,
+            bgcolor="#198754",
+            color=ft.Colors.WHITE,
+        )
 
-        async def _buka_url_wa(digits: str, pesan: str):
-            encoded_text = urllib.parse.quote(pesan)
-            wa_web_url = f"https://wa.me/{digits}?text={encoded_text}"
-            copied = await _salin_clipboard(pesan)
+        def _perbarui_url_wa():
+            nomor = _bersihkan_wa(f_wa_manual.value or wa_cust)
+            if nomor:
+                pesan = _susun_pesan_wa(
+                    no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
+                )
+                btn_kirim_wa.action = ft.OpenUrl(
+                    f"https://wa.me/{nomor}?text={urllib.parse.quote(pesan)}"
+                )
+            else:
+                btn_kirim_wa.action = None
 
-            for attr in ("launch_url", "launch_url_async"):
-                fn = getattr(page, attr, None)
-                if callable(fn):
-                    res = fn(wa_web_url)
-                    if inspect.isawaitable(res):
-                        await res
-                    return True, copied
-
-            return False, copied
-
-        def kirim_nota_wa(ev):
-            nomor_tujuan = _bersihkan_wa(f_wa_manual.value or wa_cust)
-            if not nomor_tujuan:
+        def _klik_kirim_wa(ev):
+            if not _bersihkan_wa(f_wa_manual.value or wa_cust):
                 msg = "Masukkan nomor WA pelanggan dulu."
                 lbl_info_cetak.color = "#d9534f"
                 lbl_info_cetak.value = msg
                 show_snack(page, msg, "#d9534f")
                 dlg_hasil.update()
-                return
 
-            pesan = _susun_pesan_wa(
+        btn_kirim_wa.on_click = _klik_kirim_wa
+        f_wa_manual.on_change = lambda e: (_perbarui_url_wa(), btn_kirim_wa.update())
+        _perbarui_url_wa()
+
+        mode_printer_dialog = (database.get_setting("printer_mode", "tcp") or "tcp").strip().lower()
+        if mode_printer_dialog == "bluetooth":
+            payload_cetak = _payload_escpos(
                 no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
             )
-
-            async def _run():
-                try:
-                    launched, copied = await _buka_url_wa(nomor_tujuan, pesan)
-                    if launched:
-                        tampil_nomor = f_wa_manual.value or wa_cust
-                        msg = (
-                            f"Membuka WhatsApp ke {tampil_nomor} (teks nota juga disalin)."
-                            if copied
-                            else f"Membuka WhatsApp ke {tampil_nomor}..."
-                        )
-                        lbl_info_cetak.color = "#198754"
-                        lbl_info_cetak.value = msg
-                        show_snack(page, msg, "#198754")
-                    elif copied:
-                        msg = f"Teks nota disalin ke clipboard. Buka wa.me/{nomor_tujuan} untuk mengirim."
-                        lbl_info_cetak.color = "#1F538D"
-                        lbl_info_cetak.value = msg
-                        show_snack(page, msg, "#1F538D")
-                    else:
-                        msg = f"Buka manual: https://wa.me/{nomor_tujuan}"
-                        lbl_info_cetak.color = "#d9534f"
-                        lbl_info_cetak.value = msg
-                        show_snack(page, msg, "#d9534f")
-                except Exception as ex:
-                    msg = f"Gagal membuka WhatsApp: {ex}"
-                    lbl_info_cetak.color = "#d9534f"
-                    lbl_info_cetak.value = msg
-                    show_snack(page, msg, "#d9534f")
-                dlg_hasil.update()
-
-            if hasattr(page, "run_task"):
-                page.run_task(_run)
-            else:
-                msg = "Teks nota siap dikirim ke WhatsApp."
-                lbl_info_cetak.color = "#1F538D"
-                lbl_info_cetak.value = msg
-                show_snack(page, msg, "#1F538D")
-                dlg_hasil.update()
-
-        actions_list = [
-            ft.Button(
-                "Kirim WA",
-                icon=ft.Icons.CHAT,
-                bgcolor="#198754",
-                color=ft.Colors.WHITE,
-                on_click=kirim_nota_wa,
+            btn_cetak = ft.OutlinedButton(
+                "Cetak Nota",
+                icon=ft.Icons.PRINT,
+                action=ft.OpenUrl(_url_rawbt(payload_cetak)),
             )
-        ]
-        actions_list.extend([
-            ft.OutlinedButton(
+        else:
+            btn_cetak = ft.OutlinedButton(
                 "Cetak Nota",
                 icon=ft.Icons.PRINT,
                 on_click=cetak_ulang,
-            ),
+            )
+
+        actions_list = [
+            btn_kirim_wa,
+            btn_cetak,
             ft.Button(
                 "Selesai",
                 bgcolor="#1F538D",
                 color=ft.Colors.WHITE,
                 on_click=lambda e: tutup_dialog(page, dlg_hasil),
             ),
-        ])
+        ]
 
         dlg_hasil = ft.AlertDialog(
             modal=True,
@@ -772,11 +725,14 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                     on_data_changed()
 
                 auto_print = database.get_setting("auto_print_receipt", "0") == "1"
+                mode_printer = (database.get_setting("printer_mode", "tcp") or "tcp").strip().lower()
                 status_cetak = ""
                 cetak_ok = True
-                if auto_print:
+                if auto_print and mode_printer == "bluetooth":
+                    status_cetak = "Mode Bluetooth: ketuk Cetak Nota untuk mencetak via RawBT."
+                elif auto_print:
                     cetak_ok, status_cetak = cetak_nota_transaksi(
-                        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot, page=page
+                        no_struk, items_snapshot, total, bayar, kembalian, waktu_skr, cust_snapshot
                     )
                     if not cetak_ok:
                         show_snack(page, status_cetak, "#d9534f")

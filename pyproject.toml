@@ -1,0 +1,26 @@
+[project]
+name = "Toko-mungil"
+version = "0.1.0"
+description = "BukuTuku — kasir dan pembukuan toko kecil"
+requires-python = ">=3.12"
+dependencies = [
+  "flet",
+  "openpyxl",
+  "reportlab",
+]
+
+[tool.flet.android]
+# Bundle ID dipertahankan sama dengan build sebelumnya (tanpa pyproject.toml,
+# flet menurunkan bundle ID dari nama direktori repo: com.flet.toko-mungil).
+# Jangan diubah — kalau berubah, APK baru terpasang sebagai aplikasi kedua
+# dan data toko (SQLite) tidak ikut pindah.
+bundle_id = "com.flet.toko-mungil"
+dependencies = [
+  "pyjnius",
+]
+
+[tool.flet.android.permission]
+"android.permission.BLUETOOTH" = true
+"android.permission.BLUETOOTH_ADMIN" = true
+"android.permission.BLUETOOTH_CONNECT" = true
+"android.permission.BLUETOOTH_SCAN" = true
