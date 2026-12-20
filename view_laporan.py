@@ -4,6 +4,7 @@ from datetime import datetime
 import flet as ft
 import database
 from utils import show_snack, buka_dialog, tutup_dialog, tanya_izin_publik
+from view_riwayat import build_view_riwayat
 
 
 def _get_laporan_dir() -> str:
@@ -321,7 +322,7 @@ def _ambil_nilai_write_off(s_date: str, e_date: str) -> int:
     return 0
 
 
-def build_view_laporan(page: ft.Page):
+def build_view_laporan(page: ft.Page, on_data_changed=None):
     today_str = datetime.now().strftime("%Y-%m-%d")
     lap_mulai = ft.TextField(
         label="Dari (YYYY-MM-DD)",
@@ -861,7 +862,7 @@ def build_view_laporan(page: ft.Page):
     # =========================================================================
     # REFRESH HALAMAN LAPORAN
     # =========================================================================
-    def refresh(e=None):
+    def refresh(e=None, refresh_riwayat_too=False):
         s_date = lap_mulai.value.strip()
         e_date = lap_akhir.value.strip()
         try:
@@ -926,10 +927,23 @@ def build_view_laporan(page: ft.Page):
                     )
                 )
         page.update()
+        if refresh_riwayat_too and callable(refresh_riwayat):
+            refresh_riwayat()
 
-    view = ft.Container(
-        padding=12,
-        expand=True,
+    def _on_riwayat_changed():
+        refresh()
+        if callable(on_data_changed):
+            on_data_changed()
+
+    view_riwayat_panel, refresh_riwayat = build_view_riwayat(
+        page, on_data_changed=_on_riwayat_changed
+    )
+    panel_riwayat = ft.Container(
+        visible=True,
+        content=view_riwayat_panel,
+    )
+    panel_rekap = ft.Container(
+        visible=False,
         content=ft.Column(
             spacing=8,
             expand=True,
@@ -950,6 +964,58 @@ def build_view_laporan(page: ft.Page):
                 lbl_ringkasan,
                 card_total_laba,
                 list_laporan,
+            ],
+        ),
+    )
+
+    btn_tab_riwayat = ft.Button(
+        "Riwayat",
+        icon=ft.Icons.RECEIPT_LONG,
+        bgcolor="#1F538D",
+        color=ft.Colors.WHITE,
+        expand=True,
+    )
+    btn_tab_rekap = ft.Button(
+        "Rekap",
+        icon=ft.Icons.BAR_CHART,
+        bgcolor="#E2E8F0",
+        color="#1E293B",
+        expand=True,
+    )
+
+    def pilih_subtab(tab_name: str):
+        is_rekap = tab_name == "rekap"
+        panel_riwayat.visible = not is_rekap
+        panel_rekap.visible = is_rekap
+
+        if is_rekap:
+            btn_tab_rekap.bgcolor = "#1F538D"
+            btn_tab_rekap.color = ft.Colors.WHITE
+            btn_tab_riwayat.bgcolor = "#E2E8F0"
+            btn_tab_riwayat.color = "#1E293B"
+            refresh()
+        else:
+            btn_tab_riwayat.bgcolor = "#1F538D"
+            btn_tab_riwayat.color = ft.Colors.WHITE
+            btn_tab_rekap.bgcolor = "#E2E8F0"
+            btn_tab_rekap.color = "#1E293B"
+            if callable(refresh_riwayat):
+                refresh_riwayat()
+        page.update()
+
+    btn_tab_riwayat.on_click = lambda e: pilih_subtab("riwayat")
+    btn_tab_rekap.on_click = lambda e: pilih_subtab("rekap")
+
+    view = ft.Container(
+        padding=12,
+        expand=True,
+        content=ft.Column(
+            spacing=8,
+            scroll=ft.ScrollMode.AUTO,
+            controls=[
+                ft.Row(spacing=8, controls=[btn_tab_riwayat, btn_tab_rekap]),
+                panel_riwayat,
+                panel_rekap,
             ],
         ),
     )

@@ -115,49 +115,6 @@ def init_db():
     conn.close()
 
 
-def seed_dummy_data():
-    conn = get_connection()
-    cur = conn.cursor()
-
-    dummy_products = [
-        ("8991001001", "Buku Tulis Kiky 38 Lembar", "pcs", 3500, 4500, 60, 0, None, 0),
-        ("8991001002", "Buku Tulis Kiky 58 Lembar", "pcs", 5000, 6500, 40, 0, None, 0),
-        ("8991001003", "Buku Tulis Sidu 38 Lembar", "pcs", 3200, 4000, 80, 0, None, 0),
-        ("8991001004", "Buku Gambar A4 Kiky", "pcs", 6000, 8000, 25, 0, None, 0),
-        ("8991001005", "Pulpen Standard AE7 Hitam", "pcs", 2000, 3000, 100, 0, None, 0),
-        ("8991001006", "Pensil 2B Faber-Castell", "pcs", 3500, 5000, 50, 0, None, 0),
-        ("8991001007", "Kertas Mika", "pack", 25000, 35000, 10, 0, None, 0),
-        ("8992001001", "Indomie Goreng 85g", "pcs", 2800, 3500, 120, 0, None, 0),
-        ("8992001002", "Indomie Kuah Ayam Bawang", "pcs", 2700, 3500, 90, 0, None, 0),
-        ("8992001003", "Aqua Botol 600ml", "pcs", 2500, 3500, 60, 0, None, 0),
-        ("8992001004", "Le Minerale 600ml", "pcs", 2400, 3500, 55, 0, None, 0),
-        ("8992001005", "Teh Pucuk Harum 350ml", "pcs", 3000, 4000, 45, 0, None, 0),
-        ("8992001006", "Kopi Kapal Api Special Mix", "sachet", 1200, 2000, 150, 0, None, 0),
-        ("8993001001", "Gula Pasir Gulaku 1kg", "pcs", 15500, 18000, 30, 0, None, 0),
-        ("8993001002", "Minyak Goreng Bimoli 1L", "pouch", 17000, 19500, 25, 0, None, 0),
-        ("8993001003", "Minyak Goreng SunCo 2L", "pouch", 33500, 37500, 18, 0, None, 0),
-        ("8993001004", "Beras Ramos 5kg", "sak", 68000, 75000, 12, 0, None, 0),
-        ("8993001005", "Sabun Mandi Lifebuoy Cair 450ml", "pouch", 19000, 23000, 20, 0, None, 0),
-        ("8993001006", "Shampoo Clear Menthol 160ml", "botol", 21000, 25000, 15, 0, None, 0),
-    ]
-
-    cur.executemany(
-        """
-        INSERT OR IGNORE INTO products
-            (barcode, nama_barang, satuan, harga_beli, harga_jual, stok, is_ecer, parent_product_id, is_deleted)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        dummy_products,
-    )
-
-    cur.execute(
-        "INSERT OR IGNORE INTO settings (key, value) VALUES ('font_size', 'Normal')"
-    )
-
-    conn.commit()
-    conn.close()
-
-
 def get_setting(key, default=""):
     conn = get_connection()
     cur = conn.cursor()
