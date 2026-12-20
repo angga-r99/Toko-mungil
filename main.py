@@ -9,19 +9,6 @@ from view_pelanggan import build_view_pelanggan
 from view_pengaturan import build_view_pengaturan
 
 APP_NAME = "BukuTuku"
-# Nama tab saja (tanpa nama aplikasi): logo wordmark di AppBar sudah
-# menampilkan "BukuTuku", jadi judul hanya dilengkapi nama tab aktif.
-TAB_NAMES = [
-    "Kasir (POS)",
-    "Stok & Ecer",
-    "Kas",
-    "Riwayat",
-    "Laporan",
-    "Pelanggan",
-    "Setting",
-]
-
-
 def _unpack_view(builder_result):
     if isinstance(builder_result, tuple):
         view = builder_result[0]
@@ -79,18 +66,12 @@ def main(page: ft.Page):
         ]
     )
 
-    appbar_tab_text = ft.Text(
-        f"— {TAB_NAMES[0]}",
-        max_lines=1,
-        overflow=ft.TextOverflow.ELLIPSIS,
-    )
     page.appbar = ft.AppBar(
         title=ft.Row(
             spacing=8,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
-                ft.Image(src="logo-wordmark-1baris.png", height=40),
-                appbar_tab_text,
+                ft.Image(src="logo-wordmark-1baris.png", height=34),
             ],
         ),
         bgcolor="#F4F6F9",
@@ -101,7 +82,6 @@ def main(page: ft.Page):
 
     def pindah_tab(e):
         idx = e.control.selected_index
-        appbar_tab_text.value = f"— {TAB_NAMES[idx]}"
         if idx == 0:
             if callable(refresh_kasir):
                 refresh_kasir()

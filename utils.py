@@ -80,6 +80,60 @@ def get_storage_dir(subfolder="Laporan"):
         return fallback
 
 
+def penyimpanan_publik_ok() -> bool:
+    """True bila folder publik /storage/emulated/0/TukuBuku bisa dibuat/ditulis.
+
+    Di Android 11+ ini butuh izin "akses semua file"; tanpa izin, makedirs
+    gagal dan get_storage_dir jatuh ke folder privat aplikasi.
+    Di desktop (tidak ada /storage/emulated/0) selalu True.
+    """
+    if not os.path.isdir("/storage/emulated/0"):
+        return True
+    try:
+        os.makedirs(BASE_STORAGE_DIR, exist_ok=True)
+        return os.path.isdir(BASE_STORAGE_DIR)
+    except Exception:
+        return False
+
+
+def ada_izin_semua_file() -> bool:
+    """True bila aplikasi sudah punya izin akses semua file (Android 11+).
+
+    Memakai Environment.isExternalStorageManager() via pyjnius. Bila API
+    tidak tersedia (Android lama / desktop), pakai hasil uji tulis folder.
+    """
+    try:
+        from jnius import autoclass
+
+        Environment = autoclass("android.os.Environment")
+        return bool(Environment.isExternalStorageManager())
+    except Exception:
+        return penyimpanan_publik_ok()
+
+
+def buka_pengaturan_akses_file() -> tuple[bool, str]:
+    """Buka halaman Settings 'Akses semua file' untuk aplikasi ini.
+
+    Memakai application context (ActivityThread.currentApplication) +
+    FLAG_ACTIVITY_NEW_TASK agar tidak bergantung pada nama Activity Flet.
+    """
+    try:
+        from jnius import autoclass
+
+        ActivityThread = autoclass("android.app.ActivityThread")
+        context = ActivityThread.currentApplication().getApplicationContext()
+        Intent = autoclass("android.content.Intent")
+        Uri = autoclass("android.net.Uri")
+        Settings = autoclass("android.provider.Settings")
+        intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+        intent.setData(Uri.parse("package:" + context.getPackageName()))
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return True, "Halaman pengaturan akses file dibuka."
+    except Exception as ex:
+        return False, f"Tidak bisa membuka pengaturan: {ex}"
+
+
 def cetak_bt_langsung(payload: bytes, mac: str) -> tuple[bool, str]:
     """Cetak data ESC/POS langsung ke printer Bluetooth via RFCOMM/SPP.
 

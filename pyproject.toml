@@ -29,3 +29,4 @@ dependencies = [
 "android.permission.BLUETOOTH_ADMIN" = true
 "android.permission.BLUETOOTH_CONNECT" = true
 "android.permission.BLUETOOTH_SCAN" = true
+"android.permission.MANAGE_EXTERNAL_STORAGE" = true

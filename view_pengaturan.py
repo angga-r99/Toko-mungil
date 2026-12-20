@@ -3,7 +3,7 @@ import socket
 from datetime import datetime
 import flet as ft
 import database
-from utils import show_snack, cetak_bt_async, get_storage_dir
+from utils import show_snack, cetak_bt_async, get_storage_dir, buka_dialog, tutup_dialog, ada_izin_semua_file, buka_pengaturan_akses_file
 
 
 def _get_setting(key: str, default: str = "") -> str:
@@ -653,6 +653,43 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         )
         buka_dialog(page, dlg)
 
+    # =========================================================================
+    # PENYIMPANAN FILE: izin akses semua file (Android 11+)
+    # =========================================================================
+    lbl_storage_status = ft.Text("", size=12, color="#6c757d")
+
+    def _perbarui_status_penyimpanan():
+        """Periksa apakah folder publik /storage/emulated/0/TukuBuku bisa ditulis."""
+        if not os.path.isdir("/storage/emulated/0"):
+            lbl_storage_status.value = (
+                "Mode desktop: file tersimpan di folder aplikasi."
+            )
+            lbl_storage_status.color = "#6c757d"
+        elif ada_izin_semua_file():
+            lbl_storage_status.value = (
+                "File tersimpan di Internal Storage/TukuBuku "
+                "(Laporan, Riwayat, Database) dan terlihat di File Manager."
+            )
+            lbl_storage_status.color = "#198754"
+        else:
+            lbl_storage_status.value = (
+                "Aplikasi belum punya izin akses file: file sementara tersimpan "
+                "di folder privat aplikasi dan tidak terlihat di File Manager. "
+                'Ketuk "Buka Pengaturan Akses File", aktifkan "Izinkan akses '
+                'ke semua file", lalu kembali dan ketuk "Periksa Lagi".'
+            )
+            lbl_storage_status.color = "#d9534f"
+        try:
+            lbl_storage_status.update()
+        except Exception:
+            pass
+
+    def buka_izin_file(e):
+        ok, pesan = buka_pengaturan_akses_file()
+        show_snack(page, pesan, "#198754" if ok else "#d9534f")
+
+    _perbarui_status_penyimpanan()
+
     view = ft.Container(
         padding=12,
         expand=True,
@@ -745,6 +782,40 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                         ],
                     ),
                 ),
+                ft.Container(
+                    bgcolor=ft.Colors.WHITE,
+                    border_radius=12,
+                    padding=14,
+                    border=ft.Border.all(1, "#E2E8F0"),
+                    content=ft.Column(
+                        spacing=10,
+                        controls=[
+                            ft.Text("Penyimpanan File", size=15, weight=ft.FontWeight.BOLD, color="#1F538D"),
+                            lbl_storage_status,
+                            ft.Row(
+                                spacing=8,
+                                controls=[
+                                    ft.Button(
+                                        "Buka Pengaturan Akses File",
+                                        icon=ft.Icons.FOLDER_OPEN,
+                                        bgcolor="#1F538D",
+                                        color=ft.Colors.WHITE,
+                                        expand=True,
+                                        on_click=buka_izin_file,
+                                    ),
+                                    ft.Button(
+                                        "Periksa Lagi",
+                                        bgcolor=ft.Colors.WHITE,
+                                        color="#1F538D",
+                                        style=ft.ButtonStyle(side=ft.BorderSide(1, "#1F538D")),
+                                        expand=True,
+                                        on_click=lambda e: _perbarui_status_penyimpanan(),
+                                    ),
+                                ],
+                            ),
+                        ],
+                    ),
+                ),
                 ft.Button(
                     "Simpan Pengaturan",
                     icon=ft.Icons.SAVE,
@@ -777,6 +848,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         _style_mode_buttons()
         _style_paper_buttons()
         _perbarui_aksi_test_print()
+        _perbarui_status_penyimpanan()
         if state["mode"] == "bluetooth":
             muat_perangkat_bluetooth(request_if_off=False)
         else:

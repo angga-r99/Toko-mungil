@@ -807,6 +807,14 @@ def build_view_laporan(page: ft.Page):
             expand=True,
             on_click=export_pdf,
         )
+        btn_tutup = ft.Button(
+            "Tutup",
+            bgcolor=ft.Colors.WHITE,
+            color="#1F538D",
+            style=ft.ButtonStyle(side=ft.BorderSide(1, "#1F538D")),
+            expand=True,
+            on_click=lambda ev: tutup_dialog(page, dlg),
+        )
 
         dlg = ft.AlertDialog(
             modal=True,
@@ -815,6 +823,7 @@ def build_view_laporan(page: ft.Page):
                 tight=True,
                 width=460,
                 spacing=8,
+                scroll=ft.ScrollMode.AUTO,
                 controls=[
                     dd_mode,
                     f_tgl_harian,
@@ -833,13 +842,10 @@ def build_view_laporan(page: ft.Page):
                     lbl_status,
                     ft.Row(
                         spacing=8,
-                        controls=[btn_xlsx, btn_pdf],
+                        controls=[btn_xlsx, btn_pdf, btn_tutup],
                     ),
                 ],
             ),
-            actions=[
-                ft.TextButton("Tutup", on_click=lambda ev: tutup_dialog(page, dlg)),
-            ],
         )
         buka_dialog(page, dlg)
 
