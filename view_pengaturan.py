@@ -469,7 +469,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             pass
 
     def _export_database_file():
-        """Salin toserba.db ke TukuBuku/Database/ dengan nama bertimestamp.
+        """Salin toserba.db ke BukuTuku/Database/ dengan nama bertimestamp.
         Kembalikan (True, path) bila berhasil, (False, pesan error) bila gagal."""
         try:
             folder = get_storage_dir("Database")
@@ -564,7 +564,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
 
         f_path_manual = ft.TextField(
             label="Atau ketik path file .db lengkap",
-            hint_text="/storage/emulated/0/TukuBuku/Database/BukuTuku_backup_....db",
+            hint_text="/storage/emulated/0/BukuTuku/Database/BukuTuku_backup_....db",
         )
 
         def pilih_manual(ev):
@@ -640,7 +640,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             isi.append(
                 ft.Text(
                     "Izin akses file belum diberikan — menampilkan folder aplikasi. "
-                    "Backup di Internal Storage/TukuBuku tidak terlihat di sini; "
+                    "Backup di Internal Storage/BukuTuku tidak terlihat di sini; "
                     "berikan izin agar folder itu bisa dijelajahi.",
                     size=12,
                     color="#d9534f",
@@ -727,7 +727,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                 "Seluruh produk, stok, transaksi, arus kas, dan pelanggan akan "
                 "DIHAPUS PERMANEN.\n\n"
                 "Sebelum dihapus, database otomatis di-export sebagai backup "
-                "ke folder TukuBuku/Database/."
+                "ke folder BukuTuku/Database/."
             ),
             actions=[
                 ft.TextButton("Batal", on_click=_batal),
@@ -772,7 +772,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     lbl_storage_status = ft.Text("", size=12, color="#6c757d")
 
     def _perbarui_status_penyimpanan():
-        """Periksa apakah folder publik /storage/emulated/0/TukuBuku bisa ditulis."""
+        """Periksa apakah folder publik /storage/emulated/0/BukuTuku bisa ditulis."""
         if not os.path.isdir("/storage/emulated/0"):
             lbl_storage_status.value = (
                 "Mode desktop: file tersimpan di folder aplikasi."
@@ -780,7 +780,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             lbl_storage_status.color = "#6c757d"
         elif ada_izin_semua_file():
             lbl_storage_status.value = (
-                "File tersimpan di Internal Storage/TukuBuku "
+                "File tersimpan di Internal Storage/BukuTuku "
                 "(Laporan, Riwayat, Database) dan terlihat di File Manager."
             )
             lbl_storage_status.color = "#198754"
@@ -857,7 +857,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                         controls=[
                             ft.Text("Database", size=15, weight=ft.FontWeight.BOLD, color="#1F538D"),
                             ft.Text(
-                                "Backup database tersimpan di folder TukuBuku/Database/ (penyimpanan internal HP).",
+                                "Backup database tersimpan di folder BukuTuku/Database/ (penyimpanan internal HP).",
                                 size=12,
                                 color="#6c757d",
                             ),

@@ -55,13 +55,13 @@ import os
 
 # Folder dasar penyimpanan di internal storage HP Android.
 # Semua laporan, riwayat, dan backup database tersimpan di bawah folder ini.
-BASE_STORAGE_DIR = "/storage/emulated/0/TukuBuku"
+BASE_STORAGE_DIR = "/storage/emulated/0/BukuTuku"
 
 
 def get_storage_dir(subfolder="Laporan"):
     """
     Mengembalikan folder penyimpanan file:
-    - Di Android: /storage/emulated/0/TukuBuku/<subfolder>
+    - Di Android: /storage/emulated/0/BukuTuku/<subfolder>
     - Di Windows/Desktop: <folder proyek>/<subfolder>
     """
     if os.path.isdir("/storage/emulated/0"):
@@ -81,7 +81,7 @@ def get_storage_dir(subfolder="Laporan"):
 
 
 def penyimpanan_publik_ok() -> bool:
-    """True bila folder publik /storage/emulated/0/TukuBuku bisa ditulis.
+    """True bila folder publik /storage/emulated/0/BukuTuku bisa ditulis.
 
     Uji tulis sungguhan (buat lalu hapus file sementara), bukan sekadar
     makedirs/isdir: folder yang sudah ada belum tentu bisa ditulis tanpa
@@ -142,7 +142,7 @@ def buka_pengaturan_akses_file() -> tuple[bool, str]:
 def tanya_izin_publik(page: ft.Page, lanjutkan, on_batal=None):
     """Minta izin penyimpanan publik sebelum menyimpan file.
 
-    Bila folder publik /storage/emulated/0/TukuBuku bisa ditulis, langsung
+    Bila folder publik /storage/emulated/0/BukuTuku bisa ditulis, langsung
     panggil lanjutkan(True). Bila tidak, tampilkan dialog dengan dua pilihan:
     - "Buka Pengaturan": buka halaman Settings "Akses semua file"; pengguna
       kembali ke aplikasi lalu menekan tombol Simpan lagi (on_batal dipanggil).
@@ -168,7 +168,7 @@ def tanya_izin_publik(page: ft.Page, lanjutkan, on_batal=None):
         modal=True,
         title=ft.Text("Izin Penyimpanan Belum Diberikan"),
         content=ft.Text(
-            "File tidak bisa disimpan ke Internal Storage/TukuBuku karena "
+            "File tidak bisa disimpan ke Internal Storage/BukuTuku karena "
             'izin "Akses semua file" belum diberikan.\n\n'
             "Buka Pengaturan untuk memberikan izin, atau simpan dulu ke "
             "folder aplikasi (file tidak terlihat di File Manager)."
