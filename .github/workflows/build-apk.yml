@@ -1,14 +1,13 @@
-name: Build Toko Mungil APK
+name: Build Android APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ "main" ]
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,23 +17,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up Flutter SDK
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.47.9"
-          channel: "stable"
-
-      - name: Install Python dependencies
+      - name: Install Flet CLI
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install "flet[all]"
 
-      - name: Build APK with Flet
-        run: yes | flet build apk --no-rich-output
+      - name: Build APK
+        run: flet build apk --verbose
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
-        if: success()
         with:
-          name: toko-mungil-apk
+          name: BukuTuku-android-apk
           path: build/apk/*.apk
