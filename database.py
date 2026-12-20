@@ -427,6 +427,34 @@ def delete_product(prod_id):
         conn.close()
 
 
+def update_product(prod_id, nama_barang, harga_beli, harga_jual):
+    """
+    Mengubah nama, harga beli, dan harga jual sebuah produk (biasa maupun
+    ecer). Stok, satuan, dan barcode tidak berubah. Dipakai dialog Edit
+    di daftar Stok dan Stok Ecer.
+    """
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT nama_barang FROM products WHERE id = ? AND COALESCE(is_deleted, 0) = 0",
+            (prod_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise ValueError("Barang tidak ditemukan.")
+        cur.execute(
+            "UPDATE products SET nama_barang = ?, harga_beli = ?, harga_jual = ? WHERE id = ?",
+            (nama_barang, harga_beli, harga_jual, prod_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def process_ecer(parent_id, qty_pack, jumlah_hasil, harga_jual_ecer, nama_ecer=None, satuan_ecer="lembar"):
     conn = get_connection()
     cur = conn.cursor()
@@ -1040,7 +1068,7 @@ def import_database(src_path):
         )
         if not cur.fetchone():
             raise ValueError(
-                "File yang dipilih bukan database Kasir Toserba yang valid."
+                "File yang dipilih bukan database BukuTuku yang valid."
             )
     finally:
         test_conn.close()

@@ -598,7 +598,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             show_snack(page, msg, "#198754" if ok else "#d9534f")
             dlg_hasil.update()
 
-        # Flet 1.x tidak lagi punya page.launch_url — tautan dibuka lewat
+        # Flet 1.x tidak lagi punya API buka tautan di page — tautan dibuka lewat
         # aksi OpenUrl pada tombol (dijalankan klien di dalam ketukan pengguna).
         btn_kirim_wa = ft.Button(
             "Kirim WA",

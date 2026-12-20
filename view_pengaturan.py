@@ -1,8 +1,9 @@
 import os
 import socket
+from datetime import datetime
 import flet as ft
 import database
-from utils import show_snack, cetak_bt_async
+from utils import show_snack, cetak_bt_async, get_storage_dir
 
 
 def _get_setting(key: str, default: str = "") -> str:
@@ -471,6 +472,115 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
 
     _perbarui_aksi_test_print()
 
+    # =========================================================================
+    # DATABASE: Export / Import / Hapus (backup otomatis sebelum hapus)
+    # =========================================================================
+    def _export_database_file():
+        """Salin toserba.db ke TukuBuku/Database/ dengan nama bertimestamp.
+        Kembalikan (True, path) bila berhasil, (False, pesan error) bila gagal."""
+        try:
+            folder = get_storage_dir("Database")
+            os.makedirs(folder, exist_ok=True)
+            nama = f"BukuTuku_backup_{datetime.now().strftime('%Y-%m-%d_%H%M')}.db"
+            path = os.path.join(folder, nama)
+            database.export_database(path)
+            return True, path
+        except Exception as ex:
+            return False, str(ex)
+
+    def export_database_ui(e):
+        ok, info = _export_database_file()
+        if ok:
+            show_snack(page, f"Database berhasil di-export ke:\n{info}")
+        else:
+            show_snack(page, f"Gagal export database: {info}", "#d9534f")
+
+    def _on_import_picked(e):
+        if not e.files:
+            show_snack(page, "Import dibatalkan — tidak ada file yang dipilih.", "#6c757d")
+            return
+        path_terpilih = e.files[0].path
+        if not path_terpilih:
+            show_snack(page, "Import dibatalkan — path file tidak terbaca.", "#d9534f")
+            return
+
+        def eksekusi(dlg2):
+            try:
+                database.import_database(path_terpilih)
+                tutup_dialog(page, dlg2)
+                if callable(on_data_changed):
+                    on_data_changed()
+                show_snack(page, "Database berhasil di-import. Semua tampilan diperbarui.")
+            except Exception as ex:
+                tutup_dialog(page, dlg2)
+                show_snack(page, f"Gagal import database: {ex}", "#d9534f")
+
+        dlg2 = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Import Database?"),
+            content=ft.Text(
+                f"File: {path_terpilih}\n\n"
+                "Seluruh data saat ini (produk, transaksi, kas, pelanggan) akan "
+                "DIGANTI dengan isi file ini. Pastikan sudah export backup "
+                "terlebih dahulu."
+            ),
+            actions=[
+                ft.TextButton("Batal", on_click=lambda ev: tutup_dialog(page, dlg2)),
+                ft.Button(
+                    "Ya, Ganti Database",
+                    bgcolor="#d9534f",
+                    color=ft.Colors.WHITE,
+                    on_click=lambda ev: eksekusi(dlg2),
+                ),
+            ],
+        )
+        buka_dialog(page, dlg2)
+
+    file_picker_db = ft.FilePicker(on_result=_on_import_picked)
+    page.overlay.append(file_picker_db)
+
+    def hapus_database(e):
+        def eksekusi(dlg2):
+            ok, info = _export_database_file()
+            if not ok:
+                tutup_dialog(page, dlg2)
+                show_snack(
+                    page,
+                    f"Backup otomatis gagal, penghapusan dibatalkan: {info}",
+                    "#d9534f",
+                )
+                return
+            try:
+                database.clear_database()
+                tutup_dialog(page, dlg2)
+                if callable(on_data_changed):
+                    on_data_changed()
+                show_snack(page, f"Database dikosongkan. Backup tersimpan di:\n{info}")
+            except Exception as ex:
+                tutup_dialog(page, dlg2)
+                show_snack(page, f"Gagal menghapus database: {ex}", "#d9534f")
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Hapus Semua Data?"),
+            content=ft.Text(
+                "Seluruh produk, stok, transaksi, arus kas, dan pelanggan akan "
+                "DIHAPUS PERMANEN.\n\n"
+                "Sebelum dihapus, database otomatis di-export sebagai backup "
+                "ke folder TukuBuku/Database/."
+            ),
+            actions=[
+                ft.TextButton("Batal", on_click=lambda ev: tutup_dialog(page, dlg)),
+                ft.Button(
+                    "Ya, Hapus Semua",
+                    bgcolor="#d9534f",
+                    color=ft.Colors.WHITE,
+                    on_click=lambda ev: eksekusi(dlg),
+                ),
+            ],
+        )
+        buka_dialog(page, dlg)
+
     view = ft.Container(
         padding=12,
         expand=True,
@@ -514,6 +624,54 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                             f_store_name,
                             f_store_address,
                             f_store_phone,
+                        ],
+                    ),
+                ),
+                ft.Container(
+                    bgcolor=ft.Colors.WHITE,
+                    border_radius=12,
+                    padding=14,
+                    border=ft.Border.all(1, "#E2E8F0"),
+                    content=ft.Column(
+                        spacing=10,
+                        controls=[
+                            ft.Text("Database", size=15, weight=ft.FontWeight.BOLD, color="#1F538D"),
+                            ft.Text(
+                                "Backup database tersimpan di folder TukuBuku/Database/ (penyimpanan internal HP).",
+                                size=12,
+                                color="#6c757d",
+                            ),
+                            ft.Row(
+                                spacing=8,
+                                controls=[
+                                    ft.Button(
+                                        "Export Database",
+                                        icon=ft.Icons.UPLOAD,
+                                        bgcolor="#1F538D",
+                                        color=ft.Colors.WHITE,
+                                        expand=True,
+                                        on_click=export_database_ui,
+                                    ),
+                                    ft.Button(
+                                        "Import Database",
+                                        icon=ft.Icons.DOWNLOAD,
+                                        bgcolor="#198754",
+                                        color=ft.Colors.WHITE,
+                                        expand=True,
+                                        on_click=lambda e: file_picker_db.pick_files(
+                                            allow_multiple=False, allowed_extensions=["db"]
+                                        ),
+                                    ),
+                                ],
+                            ),
+                            ft.Button(
+                                "Hapus Database",
+                                icon=ft.Icons.DELETE_FOREVER,
+                                bgcolor="#d9534f",
+                                color=ft.Colors.WHITE,
+                                expand=True,
+                                on_click=hapus_database,
+                            ),
                         ],
                     ),
                 ),

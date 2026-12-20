@@ -9,14 +9,16 @@ from view_pelanggan import build_view_pelanggan
 from view_pengaturan import build_view_pengaturan
 
 APP_NAME = "BukuTuku"
-TAB_TITLES = [
-    f"{APP_NAME} — Kasir (POS)",
-    f"{APP_NAME} — Stok & Ecer",
-    f"{APP_NAME} — Kas",
-    f"{APP_NAME} — Riwayat",
-    f"{APP_NAME} — Laporan",
-    f"{APP_NAME} — Pelanggan",
-    f"{APP_NAME} — Setting",
+# Nama tab saja (tanpa nama aplikasi): logo wordmark di AppBar sudah
+# menampilkan "BukuTuku", jadi judul hanya dilengkapi nama tab aktif.
+TAB_NAMES = [
+    "Kasir (POS)",
+    "Stok & Ecer",
+    "Kas",
+    "Riwayat",
+    "Laporan",
+    "Pelanggan",
+    "Setting",
 ]
 
 
@@ -77,13 +79,20 @@ def main(page: ft.Page):
         ]
     )
 
-    appbar_title = ft.Text(
-        TAB_TITLES[0],
+    appbar_tab_text = ft.Text(
+        f"— {TAB_NAMES[0]}",
         max_lines=1,
         overflow=ft.TextOverflow.ELLIPSIS,
     )
     page.appbar = ft.AppBar(
-        title=appbar_title,
+        title=ft.Row(
+            spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.Image(src="logo-wordmark-1baris.png", height=28),
+                appbar_tab_text,
+            ],
+        ),
         bgcolor="#F4F6F9",
         elevation=0,
     )
@@ -92,7 +101,7 @@ def main(page: ft.Page):
 
     def pindah_tab(e):
         idx = e.control.selected_index
-        appbar_title.value = TAB_TITLES[idx]
+        appbar_tab_text.value = f"— {TAB_NAMES[idx]}"
         if idx == 0:
             if callable(refresh_kasir):
                 refresh_kasir()
@@ -149,4 +158,4 @@ def main(page: ft.Page):
     on_data_changed()
 
 
-ft.run(main)
+ft.run(main, assets_dir="assets")

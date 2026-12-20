@@ -788,6 +788,26 @@ def build_view_laporan(page: ft.Page):
                 lbl_status.value = f"Gagal simpan PDF: {ex}"
                 dlg.update()
 
+        # Tombol simpan diletakkan di dalam konten (bersebelahan dalam satu
+        # Row) agar tidak menutupi teks status "Tersimpan: ..." — teks status
+        # berada DI ATAS baris tombol sehingga selalu terbaca penuh.
+        btn_xlsx = ft.Button(
+            "Simpan XLSX",
+            bgcolor="#198754",
+            color=ft.Colors.WHITE,
+            icon=ft.Icons.TABLE_VIEW,
+            expand=True,
+            on_click=export_xlsx,
+        )
+        btn_pdf = ft.Button(
+            "Simpan PDF",
+            bgcolor="#d9534f",
+            color=ft.Colors.WHITE,
+            icon=ft.Icons.PICTURE_AS_PDF,
+            expand=True,
+            on_click=export_pdf,
+        )
+
         dlg = ft.AlertDialog(
             modal=True,
             title=ft.Text("Cetak Laporan Penjualan"),
@@ -811,24 +831,14 @@ def build_view_laporan(page: ft.Page):
                     ft.Divider(height=4),
                     hasil_list,
                     lbl_status,
+                    ft.Row(
+                        spacing=8,
+                        controls=[btn_xlsx, btn_pdf],
+                    ),
                 ],
             ),
             actions=[
                 ft.TextButton("Tutup", on_click=lambda ev: tutup_dialog(page, dlg)),
-                ft.Button(
-                    "Simpan XLSX",
-                    bgcolor="#198754",
-                    color=ft.Colors.WHITE,
-                    icon=ft.Icons.TABLE_VIEW,
-                    on_click=export_xlsx,
-                ),
-                ft.Button(
-                    "Simpan PDF",
-                    bgcolor="#d9534f",
-                    color=ft.Colors.WHITE,
-                    icon=ft.Icons.PICTURE_AS_PDF,
-                    on_click=export_pdf,
-                ),
             ],
         )
         buka_dialog(page, dlg)

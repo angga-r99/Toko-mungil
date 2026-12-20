@@ -53,15 +53,19 @@ def tutup_dialog(page: ft.Page, dlg: ft.AlertDialog):
 import os
 
 
+# Folder dasar penyimpanan di internal storage HP Android.
+# Semua laporan, riwayat, dan backup database tersimpan di bawah folder ini.
+BASE_STORAGE_DIR = "/storage/emulated/0/TukuBuku"
+
+
 def get_storage_dir(subfolder="Laporan"):
     """
     Mengembalikan folder penyimpanan file:
-    - Di Android: /storage/emulated/0/Download/KasirToserba/<subfolder>
+    - Di Android: /storage/emulated/0/TukuBuku/<subfolder>
     - Di Windows/Desktop: <folder proyek>/<subfolder>
     """
-    android_download = "/storage/emulated/0/Download"
-    if os.path.exists(android_download) and os.path.isdir(android_download):
-        base = os.path.join(android_download, "KasirToserba")
+    if os.path.isdir("/storage/emulated/0"):
+        base = BASE_STORAGE_DIR
     else:
         base = os.path.abspath(".")
 

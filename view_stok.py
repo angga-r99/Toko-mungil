@@ -649,6 +649,74 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
         )
         buka_dialog(page, dlg)
 
+    # =========================================================================
+    # 6. POP-UP EDIT BARANG (Nama, Harga Beli, Harga Jual + Konfirmasi)
+    # =========================================================================
+    def buka_popup_edit_barang(prod_id, nama, h_beli, h_jual):
+        f_nama = ft.TextField(label="Nama Barang *", value=nama)
+        f_hbeli = make_money_field(
+            "Harga Beli (Rp) *",
+            value=f"{h_beli:,}" if h_beli else "",
+        )
+        f_hjual = make_money_field(
+            "Harga Jual (Rp) *",
+            value=f"{h_jual:,}" if h_jual else "",
+        )
+
+        def buka_konfirmasi_simpan(nama_baru, hbeli, hjual):
+            def eksekusi(dlg2):
+                try:
+                    database.update_product(prod_id, nama_baru, hbeli, hjual)
+                    tutup_dialog(page, dlg2)
+                    notify_changed()
+                    show_snack(page, f"Barang '{nama_baru}' berhasil diubah.")
+                except Exception as ex:
+                    show_snack(page, str(ex), "#d9534f")
+
+            dlg2 = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Simpan perubahan?"),
+                content=ft.Text(
+                    f"Nama: {nama} -> {nama_baru}\n"
+                    f"Harga Beli: Rp {h_beli:,} -> Rp {hbeli:,}\n"
+                    f"Harga Jual: Rp {h_jual:,} -> Rp {hjual:,}"
+                ),
+                actions=[
+                    ft.TextButton("Batal", on_click=lambda e: tutup_dialog(page, dlg2)),
+                    ft.Button(
+                        "Ya, Simpan",
+                        bgcolor="#198754",
+                        color=ft.Colors.WHITE,
+                        on_click=lambda e: eksekusi(dlg2),
+                    ),
+                ],
+            )
+            tutup_dialog(page, dlg)
+            buka_dialog(page, dlg2)
+
+        def simpan(e):
+            nama_baru = (f_nama.value or "").strip()
+            hbeli = parse_nominal(f_hbeli.value)
+            hjual = parse_nominal(f_hjual.value)
+            if not nama_baru or hbeli <= 0 or hjual <= 0:
+                show_snack(page, "Lengkapi Nama, Harga Beli, dan Harga Jual.", "#d9534f")
+                return
+            buka_konfirmasi_simpan(nama_baru, hbeli, hjual)
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(f"Edit Barang: {nama}"),
+            content=ft.Column(
+                tight=True,
+                controls=[f_nama, f_hbeli, f_hjual],
+            ),
+            actions=[
+                ft.TextButton("Batal", on_click=lambda e: tutup_dialog(page, dlg)),
+                ft.Button("Simpan", bgcolor="#198754", color=ft.Colors.WHITE, on_click=simpan),
+            ],
+        )
+        buka_dialog(page, dlg)
+
     panel_daftar_stok = ft.Column(
         spacing=8,
         controls=[
@@ -764,6 +832,14 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
                             ft.Row(
                                 spacing=0,
                                 controls=[
+                                    ft.IconButton(
+                                        icon=ft.Icons.EDIT_OUTLINED,
+                                        icon_color="#1F538D",
+                                        tooltip="Edit Barang",
+                                        on_click=lambda e, p=pid, n=nama, hb=h_beli, hj=h_jual: (
+                                            buka_popup_edit_barang(p, n, hb, hj)
+                                        ),
+                                    ),
                                     ft.IconButton(
                                         icon=ft.Icons.ADD_BOX_OUTLINED,
                                         icon_color="#198754",

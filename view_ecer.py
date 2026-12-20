@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 import flet as ft
 import database
-from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog
+from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog, get_storage_dir
 
 
 def build_view_ecer(page: ft.Page, on_data_changed=None):
@@ -180,7 +180,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
                 from openpyxl import Workbook
                 from openpyxl.styles import Font, PatternFill, Alignment
 
-                folder = os.path.abspath("Laporan")
+                folder = get_storage_dir("Laporan")
                 os.makedirs(folder, exist_ok=True)
                 filename = f"Laporan_Stok_Ecer_{state['s_date']}_sd_{state['e_date']}.xlsx"
                 filepath = os.path.join(folder, filename)
@@ -254,7 +254,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
                 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
                 from reportlab.lib.styles import getSampleStyleSheet
 
-                folder = os.path.abspath("Laporan")
+                folder = get_storage_dir("Laporan")
                 os.makedirs(folder, exist_ok=True)
                 filename = f"Laporan_Stok_Ecer_{state['s_date']}_sd_{state['e_date']}.pdf"
                 filepath = os.path.join(folder, filename)
@@ -737,6 +737,77 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
     # =========================================================================
     # REFRESH DAFTAR STOK ECER
     # =========================================================================
+    # =========================================================================
+    # POP-UP EDIT BARANG ECER (Nama, Harga Beli/Modal, Harga Jual + Konfirmasi)
+    # Catatan: harga beli ecer adalah modal per satuan ecer yang dihitung
+    # saat pecah ecer; bila barang induk dipecah ecer lagi, process_ecer
+    # akan menghitung ulang harga beli/jual ecer dari induknya.
+    # =========================================================================
+    def buka_popup_edit_barang_ecer(prod_id, nama, h_beli, h_jual):
+        f_nama = ft.TextField(label="Nama Barang *", value=nama)
+        f_hbeli = make_money_field(
+            "Harga Beli / Modal (Rp) *",
+            value=f"{h_beli:,}" if h_beli else "",
+        )
+        f_hjual = make_money_field(
+            "Harga Jual (Rp) *",
+            value=f"{h_jual:,}" if h_jual else "",
+        )
+
+        def buka_konfirmasi_simpan(nama_baru, hbeli, hjual):
+            def eksekusi(dlg2):
+                try:
+                    database.update_product(prod_id, nama_baru, hbeli, hjual)
+                    tutup_dialog(page, dlg2)
+                    notify_changed()
+                    show_snack(page, f"Barang ecer '{nama_baru}' berhasil diubah.")
+                except Exception as ex:
+                    show_snack(page, str(ex), "#d9534f")
+
+            dlg2 = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Simpan perubahan?"),
+                content=ft.Text(
+                    f"Nama: {nama} -> {nama_baru}\n"
+                    f"Harga Beli: Rp {h_beli:,} -> Rp {hbeli:,}\n"
+                    f"Harga Jual: Rp {h_jual:,} -> Rp {hjual:,}"
+                ),
+                actions=[
+                    ft.TextButton("Batal", on_click=lambda e: tutup_dialog(page, dlg2)),
+                    ft.Button(
+                        "Ya, Simpan",
+                        bgcolor="#198754",
+                        color=ft.Colors.WHITE,
+                        on_click=lambda e: eksekusi(dlg2),
+                    ),
+                ],
+            )
+            tutup_dialog(page, dlg)
+            buka_dialog(page, dlg2)
+
+        def simpan(e):
+            nama_baru = (f_nama.value or "").strip()
+            hbeli = parse_nominal(f_hbeli.value)
+            hjual = parse_nominal(f_hjual.value)
+            if not nama_baru or hbeli <= 0 or hjual <= 0:
+                show_snack(page, "Lengkapi Nama, Harga Beli, dan Harga Jual.", "#d9534f")
+                return
+            buka_konfirmasi_simpan(nama_baru, hbeli, hjual)
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(f"Edit Barang Ecer: {nama}"),
+            content=ft.Column(
+                tight=True,
+                controls=[f_nama, f_hbeli, f_hjual],
+            ),
+            actions=[
+                ft.TextButton("Batal", on_click=lambda e: tutup_dialog(page, dlg)),
+                ft.Button("Simpan", bgcolor="#198754", color=ft.Colors.WHITE, on_click=simpan),
+            ],
+        )
+        buka_dialog(page, dlg)
+
     def refresh(e=None):
         kw = ecer_cari.value.strip()
         rows = database.get_all_products(keyword=kw, only_ecer=True)
@@ -776,6 +847,14 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
                                 ft.Row(
                                     spacing=0,
                                     controls=[
+                                        ft.IconButton(
+                                            icon=ft.Icons.EDIT_OUTLINED,
+                                            icon_color="#1F538D",
+                                            tooltip="Edit Barang",
+                                            on_click=lambda ev, p=pid, n=nama, hb=h_beli, hj=h_jual: (
+                                                buka_popup_edit_barang_ecer(p, n, hb, hj)
+                                            ),
+                                        ),
                                         ft.IconButton(
                                             icon=ft.Icons.ADD_BOX_OUTLINED,
                                             icon_color="#198754",

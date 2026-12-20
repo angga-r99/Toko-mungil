@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 import flet as ft
 import database
-from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog
+from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog, get_storage_dir
 
 
 def build_view_kas(page: ft.Page):
@@ -198,7 +198,7 @@ def build_view_kas(page: ft.Page):
                 from openpyxl import Workbook
                 from openpyxl.styles import Font, PatternFill, Alignment
 
-                folder = os.path.abspath("Laporan")
+                folder = get_storage_dir("Laporan")
                 os.makedirs(folder, exist_ok=True)
                 filename = f"Laporan_Kas_{state['s_date']}_sd_{state['e_date']}.xlsx"
                 filepath = os.path.join(folder, filename)
@@ -265,7 +265,7 @@ def build_view_kas(page: ft.Page):
                 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
                 from reportlab.lib.styles import getSampleStyleSheet
 
-                folder = os.path.abspath("Laporan")
+                folder = get_storage_dir("Laporan")
                 os.makedirs(folder, exist_ok=True)
                 filename = f"Laporan_Kas_{state['s_date']}_sd_{state['e_date']}.pdf"
                 filepath = os.path.join(folder, filename)
