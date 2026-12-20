@@ -307,7 +307,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         except ValueError:
             printer_port = 9100
 
-        # 1. Coba cetak via jaringan/Wi-Fi thermal printer (IP:Port) jika dikonfigurasi
+        # 1. Cetak via jaringan/Wi-Fi thermal printer (IP:Port)
         if printer_ip:
             try:
                 _kirim_raw_tcp_printer(printer_ip, printer_port, escpos_payload)
@@ -315,7 +315,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             except Exception as ex:
                 return False, f"Gagal mencetak: printer {printer_ip}:{printer_port} tidak terjangkau ({ex})."
 
-        # 2. Windows desktop: coba win32print / spooler
+        # 2. Windows desktop: win32print / spooler
         if sys.platform == "win32":
             printer_name = (database.get_setting("printer_name", "") or "").strip()
             try:
@@ -339,49 +339,12 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             except Exception as ex:
                 return False, f"Gagal mencetak: tidak ada printer terhubung/aktif ({ex})."
 
-        # 3. Android: coba bridge Bluetooth/SPP (jnius) jika tersedia; jika tidak ada, GAGAL
+        # 3. Android APK Flet: cetak Bluetooth RFCOMM via jnius tidak tersedia
         if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
-            try:
-                from jnius import autoclass  # type: ignore
-
-                BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
-                UUID = autoclass("java.util.UUID")
-                adapter = BluetoothAdapter.getDefaultAdapter()
-                if adapter is None or not adapter.isEnabled():
-                    return False, "Gagal mencetak: Bluetooth/printer tidak aktif."
-
-                target_mac = (database.get_setting("printer_mac", "") or "").strip().upper()
-                target_name = (database.get_setting("printer_name", "") or "").strip().lower()
-                bonded = adapter.getBondedDevices()
-                device = None
-                if bonded is not None:
-                    it = bonded.iterator()
-                    while it.hasNext():
-                        dev = it.next()
-                        dev_mac = (dev.getAddress() or "").strip().upper()
-                        dev_name = (dev.getName() or "").strip()
-                        if target_mac and dev_mac == target_mac:
-                            device = dev
-                            break
-                        if not target_mac and target_name and target_name in dev_name.lower():
-                            device = dev
-                            break
-
-                if device is None:
-                    return False, "Gagal mencetak: tidak ada printer Bluetooth terhubung."
-
-                spp_uuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-                socket_bt = device.createRfcommSocketToServiceRecord(spp_uuid)
-                socket_bt.connect()
-                try:
-                    out = socket_bt.getOutputStream()
-                    out.write(escpos_payload)
-                    out.flush()
-                finally:
-                    socket_bt.close()
-                return True, f"Nota tercetak ke printer {device.getName()}."
-            except Exception as ex:
-                return False, f"Gagal mencetak: tidak ada printer terhubung ({ex})."
+            return (
+                False,
+                "Cetak Bluetooth langsung tidak tersedia di APK Flet ini. Gunakan printer TCP/IP di Setting.",
+            )
 
         return False, "Gagal mencetak: tidak ada printer terhubung."
 
@@ -589,42 +552,33 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             show_snack(page, msg, "#198754" if ok else "#d9534f")
             dlg_hasil.update()
 
+        async def _salin_clipboard(pesan: str) -> bool:
+            for clip_attr in ("set_clipboard", "set_clipboard_async"):
+                clip_fn = getattr(page, clip_attr, None)
+                if callable(clip_fn):
+                    try:
+                        res = clip_fn(pesan)
+                        if inspect.isawaitable(res):
+                            await res
+                        return True
+                    except Exception:
+                        pass
+            return False
+
         async def _buka_url_wa(digits: str, pesan: str):
             encoded_text = urllib.parse.quote(pesan)
-            wa_scheme_url = f"whatsapp://send?phone={digits}&text={encoded_text}"
             wa_web_url = f"https://wa.me/{digits}?text={encoded_text}"
+            copied = await _salin_clipboard(pesan)
 
-            # 1. Jalur Android: Intent langsung ke skema WhatsApp lalu fallback wa.me
-            if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
-                try:
-                    from jnius import autoclass  # type: ignore
-
-                    Intent = autoclass("android.content.Intent")
-                    Uri = autoclass("android.net.Uri")
-                    PythonActivity = autoclass("org.kivy.android.PythonActivity")
-                    activity = PythonActivity.mActivity
-                    if activity is not None:
-                        for candidate_url in (wa_scheme_url, wa_web_url):
-                            try:
-                                intent = Intent(Intent.ACTION_VIEW, Uri.parse(candidate_url))
-                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                activity.startActivity(intent)
-                                return
-                            except Exception:
-                                continue
-                except Exception as ex:
-                    raise RuntimeError(f"Intent Android gagal ({ex})")
-
-            # 2. Fallback API Page pada Flet (sync atau async)
             for attr in ("launch_url", "launch_url_async"):
                 fn = getattr(page, attr, None)
                 if callable(fn):
                     res = fn(wa_web_url)
                     if inspect.isawaitable(res):
                         await res
-                    return
+                    return True, copied
 
-            raise RuntimeError("API buka URL WhatsApp tidak tersedia pada build Flet ini.")
+            return False, copied
 
         def kirim_nota_wa(ev):
             if not wa_digits:
@@ -641,9 +595,26 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
 
             async def _run():
                 try:
-                    await _buka_url_wa(wa_digits, pesan)
-                    lbl_info_cetak.color = "#198754"
-                    lbl_info_cetak.value = f"Membuka WhatsApp ke {wa_cust}..."
+                    launched, copied = await _buka_url_wa(wa_digits, pesan)
+                    if launched:
+                        msg = (
+                            f"Membuka WhatsApp ke {wa_cust} (teks nota juga disalin)."
+                            if copied
+                            else f"Membuka WhatsApp ke {wa_cust}..."
+                        )
+                        lbl_info_cetak.color = "#198754"
+                        lbl_info_cetak.value = msg
+                        show_snack(page, msg, "#198754")
+                    elif copied:
+                        msg = f"Teks nota disalin ke clipboard. Buka wa.me/{wa_digits} untuk mengirim."
+                        lbl_info_cetak.color = "#1F538D"
+                        lbl_info_cetak.value = msg
+                        show_snack(page, msg, "#1F538D")
+                    else:
+                        msg = f"Buka manual: https://wa.me/{wa_digits}"
+                        lbl_info_cetak.color = "#d9534f"
+                        lbl_info_cetak.value = msg
+                        show_snack(page, msg, "#d9534f")
                 except Exception as ex:
                     msg = f"Gagal membuka WhatsApp: {ex}"
                     lbl_info_cetak.color = "#d9534f"
@@ -654,10 +625,10 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             if hasattr(page, "run_task"):
                 page.run_task(_run)
             else:
-                msg = "Gagal membuka WhatsApp: Page.run_task tidak tersedia."
-                lbl_info_cetak.color = "#d9534f"
+                msg = "Teks nota siap dikirim ke WhatsApp."
+                lbl_info_cetak.color = "#1F538D"
                 lbl_info_cetak.value = msg
-                show_snack(page, msg, "#d9534f")
+                show_snack(page, msg, "#1F538D")
                 dlg_hasil.update()
 
         actions_list = []
@@ -828,7 +799,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         controls=[
                             ft.Text("Kembalian", size=13, weight=ft.FontWeight.BOLD, color="#198754"),
-                            ft.Text(f"Rp {kembalian_est:,}", weight=ft.FontWeight.BOLD, color="#198754"),
+                            ft.Text(f"Rp {kembalian_est:,}", size=13, weight=ft.FontWeight.BOLD, color="#198754"),
                         ],
                     ),
                 ],

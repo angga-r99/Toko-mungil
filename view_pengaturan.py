@@ -25,69 +25,15 @@ def _is_android() -> bool:
     return "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop")
 
 
-def _request_enable_bluetooth_android():
-    """Meminta Android menampilkan dialog nyalakan Bluetooth jika sedang mati."""
-    if not _is_android():
-        return False, "Bukan perangkat Android."
-    try:
-        from jnius import autoclass  # type: ignore
-
-        BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
-        Intent = autoclass("android.content.Intent")
-        PythonActivity = autoclass("org.kivy.android.PythonActivity")
-
-        adapter = BluetoothAdapter.getDefaultAdapter()
-        if adapter is None:
-            return False, "Perangkat tidak mendukung Bluetooth."
-        if adapter.isEnabled():
-            return True, "Bluetooth sudah aktif."
-
-        activity = PythonActivity.mActivity
-        if activity is not None:
-            intent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            activity.startActivity(intent)
-            return True, "Meminta izin untuk menyalakan Bluetooth..."
-        return False, "Activity Android tidak tersedia."
-    except Exception as ex:
-        return False, f"Gagal meminta aktifkan Bluetooth: {ex}"
-
-
 def _list_bluetooth_devices_android():
-    """Mengambil perangkat Bluetooth ter-pair/terdeteksi di Android (prioritas yang aktif/bonded)."""
-    devices = []
+    """Bluetooth RFCOMM langsung tidak tersedia pada build APK Flet ini."""
     if not _is_android():
-        return False, devices, "Bukan perangkat Android."
-    try:
-        from jnius import autoclass  # type: ignore
-
-        BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
-        adapter = BluetoothAdapter.getDefaultAdapter()
-        if adapter is None:
-            return False, devices, "Perangkat tidak mendukung Bluetooth."
-        if not adapter.isEnabled():
-            return False, devices, "Bluetooth mati."
-
-        bonded = adapter.getBondedDevices()
-        if bonded is not None:
-            it = bonded.iterator()
-            while it.hasNext():
-                dev = it.next()
-                nama = (dev.getName() or "Perangkat Bluetooth").strip()
-                mac = (dev.getAddress() or "").strip().upper()
-                is_conn = False
-                try:
-                    m = dev.getClass().getMethod("isConnected", None)
-                    if m is not None:
-                        is_conn = bool(m.invoke(dev, None))
-                except Exception:
-                    is_conn = False
-                devices.append({"name": nama, "mac": mac, "connected": is_conn})
-
-        devices.sort(key=lambda d: (not d["connected"], d["name"].lower()))
-        return True, devices, "OK"
-    except Exception as ex:
-        return False, devices, f"Gagal memuat perangkat Bluetooth: {ex}"
+        return False, [], "Bukan perangkat Android."
+    return (
+        False,
+        [],
+        "Scan Bluetooth langsung tidak tersedia di APK Flet ini. Gunakan TCP/IP atau isi MAC/Nama manual.",
+    )
 
 
 def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, paper_mm: int) -> tuple[bool, str]:
@@ -117,66 +63,18 @@ def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, pape
     if mode == "usb":
         return False, "Test print USB belum didukung pada build APK Flet ini."
 
-    # mode == "bluetooth"
-    if not _is_android():
-        return False, "Test print Bluetooth hanya tersedia di Android."
-
-    ok_bt, msg_bt = _request_enable_bluetooth_android()
-    if not ok_bt:
-        return False, msg_bt
-
-    try:
-        from jnius import autoclass  # type: ignore
-
-        BluetoothAdapter = autoclass("android.bluetooth.BluetoothAdapter")
-        UUID = autoclass("java.util.UUID")
-        adapter = BluetoothAdapter.getDefaultAdapter()
-        if adapter is None or not adapter.isEnabled():
-            return False, "Bluetooth masih mati. Nyalakan dulu lalu coba lagi."
-
-        target_mac = (mac or "").strip().upper()
-        target_name = (name or "").strip().lower()
-        device = None
-        bonded = adapter.getBondedDevices()
-        if bonded is not None:
-            it = bonded.iterator()
-            while it.hasNext():
-                dev = it.next()
-                dev_mac = (dev.getAddress() or "").strip().upper()
-                dev_name = (dev.getName() or "").strip().lower()
-                if target_mac and dev_mac == target_mac:
-                    device = dev
-                    break
-                if not target_mac and target_name and target_name in dev_name:
-                    device = dev
-                    break
-
-        if device is None:
-            return False, "Pilih device Bluetooth terlebih dahulu."
-
-        spp_uuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-        sock = device.createRfcommSocketToServiceRecord(spp_uuid)
-        sock.connect()
-        try:
-            out = sock.getOutputStream()
-            out.write(payload)
-            out.flush()
-        finally:
-            sock.close()
-        return True, f"Test print berhasil ke {device.getName()} ({device.getAddress()})."
-    except Exception as ex:
-        return False, f"Gagal test print Bluetooth: {ex}"
+    return False, "Test print Bluetooth tidak tersedia pada APK Flet ini. Gunakan jalur TCP/IP."
 
 
 def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     state = {
-        "mode": (_get_setting("printer_mode", "bluetooth") or "bluetooth").lower(),
+        "mode": (_get_setting("printer_mode", "tcp") or "tcp").lower(),
         "paper": int(_get_setting("printer_paper_mm", "58") or "58"),
         "mac": (_get_setting("printer_mac", "") or "").upper(),
         "name": _get_setting("printer_name", "") or "",
     }
     if state["mode"] not in ("bluetooth", "usb", "tcp"):
-        state["mode"] = "bluetooth"
+        state["mode"] = "tcp"
     if state["paper"] not in (58, 80):
         state["paper"] = 58
 
@@ -208,6 +106,17 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         keyboard_type=ft.KeyboardType.NUMBER,
         bgcolor=ft.Colors.WHITE,
     )
+    f_bt_name = ft.TextField(
+        label="Nama Printer (opsional)",
+        value=state["name"],
+        bgcolor=ft.Colors.WHITE,
+    )
+    f_bt_mac = ft.TextField(
+        label="MAC Address (opsional)",
+        hint_text="Contoh: 66:32:43:XX:XX:XX",
+        value=state["mac"],
+        bgcolor=ft.Colors.WHITE,
+    )
 
     sw_auto_print = ft.Switch(
         label="Cetak setelah transaksi",
@@ -223,9 +132,9 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
     )
 
     lbl_bt_info = ft.Text(
-        "Pilih jalur printer lalu tekan refresh untuk memuat device Bluetooth.",
+        "Scan Bluetooth tidak tersedia di APK Flet ini; gunakan TCP/IP untuk cetak langsung.",
         size=12,
-        color="#495057",
+        color="#6c757d",
     )
     list_bt_devices = ft.Column(spacing=6)
 
@@ -254,99 +163,18 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         padding=10,
         border=ft.Border.all(1, "#CBD5E1"),
         content=ft.Text(
-            "Jalur USB dipilih. Koneksi USB OTG langsung pada APK Flet belum tersedia; gunakan Bluetooth atau TCP.",
+            "Jalur USB dipilih. Koneksi USB OTG langsung pada APK Flet belum tersedia; gunakan TCP/IP.",
             size=12,
             color="#495057",
         ),
     )
     panel_tcp = ft.Column(spacing=8, visible=state["mode"] == "tcp", controls=[f_printer_ip, f_printer_port])
 
-    def muat_perangkat_bluetooth(request_if_off: bool = True):
+    def muat_perangkat_bluetooth(request_if_off: bool = False):
         list_bt_devices.controls.clear()
-        if not _is_android():
-            lbl_bt_info.value = "Daftar device Bluetooth hanya tersedia di perangkat Android."
-            lbl_bt_info.color = "#6c757d"
-            page.update()
-            return
-
-        ok, devices, msg = _list_bluetooth_devices_android()
-        if not ok and "mati" in msg.lower():
-            lbl_bt_info.value = "Bluetooth mati. Permintaan menyalakan Bluetooth dikirim..."
-            lbl_bt_info.color = "#d9534f"
-            if request_if_off:
-                req_ok, req_msg = _request_enable_bluetooth_android()
-                show_snack(page, req_msg, "#1F538D" if req_ok else "#d9534f")
-            page.update()
-            return
-
-        if not ok:
-            lbl_bt_info.value = msg
-            lbl_bt_info.color = "#d9534f"
-            page.update()
-            return
-
-        if not devices:
-            lbl_bt_info.value = "Tidak ada device Bluetooth terdeteksi. Pair printer di Setelan HP lalu refresh."
-            lbl_bt_info.color = "#6c757d"
-        else:
-            lbl_bt_info.value = f"Device Bluetooth ({len(devices)}): ketuk untuk menghubungkan/memilih."
-            lbl_bt_info.color = "#198754"
-            for dev in devices:
-                nama = dev["name"]
-                mac = dev["mac"]
-                is_selected = bool(state["mac"] and state["mac"] == mac)
-                is_conn = dev["connected"]
-
-                def _pilih_device(ev, n=nama, m=mac):
-                    state["name"] = n
-                    state["mac"] = m
-                    _set_setting("printer_mode", "bluetooth")
-                    _set_setting("printer_name", n)
-                    _set_setting("printer_mac", m)
-                    show_snack(page, f"Printer dipilih: {n} ({m})")
-                    muat_perangkat_bluetooth(request_if_off=False)
-
-                list_bt_devices.controls.append(
-                    ft.Container(
-                        bgcolor="#EFF6FF" if is_selected else "#FFFFFF",
-                        border_radius=8,
-                        padding=10,
-                        border=ft.Border.all(
-                            2 if is_selected else 1,
-                            "#1F538D" if is_selected else "#CBD5E1",
-                        ),
-                        on_click=_pilih_device,
-                        content=ft.Row(
-                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                            controls=[
-                                ft.Row(
-                                    spacing=10,
-                                    expand=True,
-                                    controls=[
-                                        ft.Icon(
-                                            ft.Icons.RADIO_BUTTON_CHECKED if is_selected else ft.Icons.PRINT,
-                                            color="#1F538D" if is_selected else "#495057",
-                                        ),
-                                        ft.Column(
-                                            spacing=1,
-                                            expand=True,
-                                            controls=[
-                                                ft.Text(nama, weight=ft.FontWeight.BOLD, size=13),
-                                                ft.Text(mac or "-", size=12, color="#495057"),
-                                            ],
-                                        ),
-                                    ],
-                                ),
-                                ft.Text(
-                                    "Terhubung" if is_conn else ("Dipilih" if is_selected else ""),
-                                    size=11,
-                                    weight=ft.FontWeight.BOLD,
-                                    color="#198754" if is_conn else "#1F538D",
-                                ),
-                            ],
-                        ),
-                    )
-                )
+        _ok, _devices, msg = _list_bluetooth_devices_android()
+        lbl_bt_info.value = msg
+        lbl_bt_info.color = "#6c757d"
         page.update()
 
     def pilih_mode_printer(mode: str):
@@ -357,7 +185,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         _style_mode_buttons()
         _set_setting("printer_mode", mode)
         if mode == "bluetooth":
-            muat_perangkat_bluetooth(request_if_off=True)
+            muat_perangkat_bluetooth(request_if_off=False)
         else:
             page.update()
 
@@ -367,7 +195,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         _set_setting("printer_paper_mm", str(mm))
         page.update()
 
-    btn_mode_bt = ft.Button("Bluetooth", icon=ft.Icons.BLUETOOTH, expand=True, on_click=lambda e: pilih_mode_printer("bluetooth"))
+    btn_mode_bt = ft.Button("BT", icon=ft.Icons.BLUETOOTH, expand=True, on_click=lambda e: pilih_mode_printer("bluetooth"))
     btn_mode_usb = ft.Button("USB", icon=ft.Icons.USB, expand=True, on_click=lambda e: pilih_mode_printer("usb"))
     btn_mode_tcp = ft.Button("TCP/IP", icon=ft.Icons.LAN, expand=True, on_click=lambda e: pilih_mode_printer("tcp"))
 
@@ -378,8 +206,8 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         icon=ft.Icons.REFRESH,
         bgcolor="#1F538D",
         icon_color=ft.Colors.WHITE,
-        tooltip="Refresh daftar Bluetooth",
-        on_click=lambda e: muat_perangkat_bluetooth(request_if_off=True),
+        tooltip="Cek status Bluetooth",
+        on_click=lambda e: muat_perangkat_bluetooth(request_if_off=False),
     )
 
     panel_bt.controls = [
@@ -390,6 +218,8 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                 btn_refresh_bt,
             ],
         ),
+        f_bt_name,
+        f_bt_mac,
         list_bt_devices,
     ]
 
@@ -400,8 +230,8 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             port_val = 9100
         ok, msg = _test_print_payload(
             mode=state["mode"],
-            mac=state["mac"],
-            name=state["name"],
+            mac=(f_bt_mac.value or state["mac"]).strip().upper(),
+            name=(f_bt_name.value or state["name"]).strip(),
             ip=(f_printer_ip.value or "").strip(),
             port=port_val,
             paper_mm=state["paper"],
@@ -413,6 +243,9 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
             port_val = int((f_printer_port.value or "9100").strip() or "9100")
         except ValueError:
             port_val = 9100
+
+        state["name"] = (f_bt_name.value or "").strip()
+        state["mac"] = (f_bt_mac.value or "").strip().upper()
 
         ok = (
             _set_setting("store_name", (f_store_name.value or "").strip() or "TOKO SERBA ADA")
@@ -507,10 +340,12 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
         f_store_phone.value = _get_setting("store_phone", "")
         f_printer_ip.value = _get_setting("printer_ip", "")
         f_printer_port.value = _get_setting("printer_port", "9100")
-        state["mode"] = (_get_setting("printer_mode", "bluetooth") or "bluetooth").lower()
+        state["mode"] = (_get_setting("printer_mode", "tcp") or "tcp").lower()
         state["paper"] = int(_get_setting("printer_paper_mm", "58") or "58")
         state["name"] = _get_setting("printer_name", "") or ""
         state["mac"] = (_get_setting("printer_mac", "") or "").upper()
+        f_bt_name.value = state["name"]
+        f_bt_mac.value = state["mac"]
         sw_auto_print.value = _get_setting("auto_print_receipt", "0") == "1"
         sw_double_print.value = _get_setting("double_print_receipt", "0") == "1"
         sw_graphic_mode.value = _get_setting("graphic_print_mode", "0") == "1"
