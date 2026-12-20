@@ -327,7 +327,9 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
                 tight=True,
                 width=460,
                 spacing=8,
+                scroll=ft.ScrollMode.AUTO,
                 controls=[
+                    ft.Container(height=12),
                     dd_mode,
                     f_tgl_harian,
                     f_bulan,
@@ -342,25 +344,41 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
                     ft.Divider(height=4),
                     hasil_list,
                     lbl_status,
+                    ft.Row(
+                        spacing=8,
+                        controls=[
+                            ft.Button(
+                                "Simpan",
+                                bgcolor="#198754",
+                                color=ft.Colors.WHITE,
+                                icon=ft.Icons.TABLE_VIEW,
+                                expand=True,
+                                on_click=export_xlsx,
+                            ),
+                            ft.Button(
+                                "Simpan",
+                                bgcolor="#d9534f",
+                                color=ft.Colors.WHITE,
+                                icon=ft.Icons.PICTURE_AS_PDF,
+                                expand=True,
+                                on_click=export_pdf,
+                            ),
+                        ],
+                    ),
+                    ft.Row(
+                        controls=[
+                            ft.Button(
+                                "Tutup",
+                                bgcolor=ft.Colors.WHITE,
+                                color="#1F538D",
+                                style=ft.ButtonStyle(side=ft.BorderSide(1, "#1F538D")),
+                                expand=True,
+                                on_click=lambda ev: tutup_dialog(page, dlg),
+                            ),
+                        ],
+                    ),
                 ],
             ),
-            actions=[
-                ft.TextButton("Tutup", on_click=lambda ev: tutup_dialog(page, dlg)),
-                ft.Button(
-                    "Simpan XLSX",
-                    bgcolor="#198754",
-                    color=ft.Colors.WHITE,
-                    icon=ft.Icons.TABLE_VIEW,
-                    on_click=export_xlsx,
-                ),
-                ft.Button(
-                    "Simpan PDF",
-                    bgcolor="#d9534f",
-                    color=ft.Colors.WHITE,
-                    icon=ft.Icons.PICTURE_AS_PDF,
-                    on_click=export_pdf,
-                ),
-            ],
         )
         buka_dialog(page, dlg)
 

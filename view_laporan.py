@@ -832,6 +832,7 @@ def build_view_laporan(page: ft.Page, on_data_changed=None):
                 spacing=8,
                 scroll=ft.ScrollMode.AUTO,
                 controls=[
+                    ft.Container(height=12),
                     dd_mode,
                     f_tgl_harian,
                     f_bulan,
