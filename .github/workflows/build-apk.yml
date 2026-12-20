@@ -40,7 +40,7 @@ jobs:
 
       - name: Build Android APK (clean build)
         run: |
-          yes | flet build apk --verbose --clear-cache
+          yes | flet build apk --verbose
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
