@@ -307,7 +307,6 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         except ValueError:
             printer_port = 9100
 
-        # 1. Coba cetak via jaringan/Wi-Fi thermal printer (IP:Port) jika dikonfigurasi
         if printer_ip:
             try:
                 _kirim_raw_tcp_printer(printer_ip, printer_port, escpos_payload)
@@ -315,7 +314,6 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             except Exception as ex:
                 return False, f"Gagal mencetak: printer {printer_ip}:{printer_port} tidak terjangkau ({ex})."
 
-        # 2. Windows desktop: coba win32print / spooler
         if sys.platform == "win32":
             printer_name = (database.get_setting("printer_name", "") or "").strip()
             try:
@@ -339,7 +337,6 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
             except Exception as ex:
                 return False, f"Gagal mencetak: tidak ada printer terhubung/aktif ({ex})."
 
-        # 3. Android: coba bridge Bluetooth/SPP (jnius) jika tersedia; jika tidak ada, GAGAL (tidak simpan file)
         if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
             try:
                 from jnius import autoclass  # type: ignore
@@ -350,6 +347,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                 if adapter is None or not adapter.isEnabled():
                     return False, "Gagal mencetak: Bluetooth/printer tidak aktif."
 
+                target_mac = (database.get_setting("printer_mac", "") or "").strip().upper()
                 target_name = (database.get_setting("printer_name", "") or "").strip().lower()
                 bonded = adapter.getBondedDevices()
                 device = None
@@ -357,8 +355,12 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                     it = bonded.iterator()
                     while it.hasNext():
                         dev = it.next()
+                        dev_mac = (dev.getAddress() or "").strip().upper()
                         dev_name = (dev.getName() or "").strip()
-                        if not target_name or target_name in dev_name.lower():
+                        if target_mac and dev_mac == target_mac:
+                            device = dev
+                            break
+                        if not target_mac and target_name and target_name in dev_name.lower():
                             device = dev
                             break
 
@@ -593,21 +595,6 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                         await res
                     return
 
-            url_launcher_cls = getattr(ft, "UrlLauncher", None)
-            if url_launcher_cls is not None:
-                launcher = url_launcher_cls()
-                if launcher not in page.overlay:
-                    page.overlay.append(launcher)
-                    page.update()
-                for attr in ("launch_url", "launch_url_async", "open_url"):
-                    fn = getattr(launcher, attr, None)
-                    if callable(fn):
-                        res = fn(url)
-                        if inspect.isawaitable(res):
-                            await res
-                        return
-
-            # Fallback Intent Android via jnius bila tersedia di runtime
             if "ANDROID_ARGUMENT" in os.environ or os.path.exists("/system/build.prop"):
                 try:
                     from jnius import autoclass  # type: ignore
@@ -615,12 +602,14 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
                     Intent = autoclass("android.content.Intent")
                     Uri = autoclass("android.net.Uri")
                     PythonActivity = autoclass("org.kivy.android.PythonActivity")
-                    intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    PythonActivity.mActivity.startActivity(intent)
-                    return
-                except Exception:
-                    pass
+                    activity = PythonActivity.mActivity
+                    if activity is not None:
+                        intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        activity.startActivity(intent)
+                        return
+                except Exception as ex:
+                    raise RuntimeError(f"Intent Android gagal ({ex})")
 
             raise RuntimeError("API buka URL WhatsApp tidak tersedia pada build Flet ini.")
 
