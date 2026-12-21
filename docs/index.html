@@ -19,7 +19,6 @@
   .btn.secondary { background: #1F538D; }
   .btn.secondary:hover { background: #18406e; }
   .btn small { display: block; font-weight: 400; font-size: 13px; opacity: 0.9; }
-  .dl-count { font-size: 12px; color: #64748B; text-align: center; margin: -4px 0 12px; }
   ol { margin: 0; padding-left: 22px; }
   ol li { margin-bottom: 8px; }
   .note { font-size: 13px; color: #64748B; text-align: center; margin-top: 24px; }
@@ -37,11 +36,8 @@
   <div class="card">
     <h2>Unduh</h2>
     <a class="btn" href="https://github.com/angga-r99/Toko-mungil/releases/download/v0.1.1/BukuTuku-v0.1.1.apk">Unduh Aplikasi (Android)<small>File APK &middot; sekitar 157 MB &middot; Versi 0.1.1</small></a>
-    <div class="dl-count" id="count-apk"></div>
     <a class="btn secondary" href="https://github.com/angga-r99/Toko-mungil/releases/download/v0.1.1/Buku-Panduan-BukuTuku.pdf">Unduh Buku Panduan (PDF)<small>20 halaman &middot; cara memakai semua fitur</small></a>
-    <div class="dl-count" id="count-panduan"></div>
     <a class="btn secondary" href="https://github.com/angga-r99/Toko-mungil/releases/download/v0.1.1/Pengenalan-BukuTuku.pdf">Unduh Pengenalan BukuTuku (PDF)<small>4 halaman &middot; gambaran singkat aplikasi</small></a>
-    <div class="dl-count" id="count-pengenalan"></div>
   </div>
 
   <div class="card">
@@ -64,21 +60,5 @@
 
   <p class="note">BukuTuku v0.1.1 &middot; Gratis untuk UMKM &middot; Kode sumber: <a href="https://github.com/angga-r99/Toko-mungil">github.com/angga-r99/Toko-mungil</a></p>
 </div>
-<script>
-  fetch("https://api.github.com/repos/angga-r99/Toko-mungil/releases/tags/v0.1.1")
-    .then(function (r) { return r.json(); })
-    .then(function (rel) {
-      var map = {
-        "BukuTuku-v0.1.1.apk": "count-apk",
-        "Buku-Panduan-BukuTuku.pdf": "count-panduan",
-        "Pengenalan-BukuTuku.pdf": "count-pengenalan"
-      };
-      (rel.assets || []).forEach(function (a) {
-        var el = document.getElementById(map[a.name]);
-        if (el) el.textContent = "Diunduh " + a.download_count + " kali";
-      });
-    })
-    .catch(function () {});
-</script>
 </body>
 </html>
