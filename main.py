@@ -128,6 +128,17 @@ def main(page: ft.Page):
         expand=True,
     )
 
+    def _on_app_lifecycle(e):
+        # Bug: setelah keyboard muncul lalu aplikasi berpindah ke aplikasi
+        # lain dan kembali, bar bawah bisa tertutup tombol navigasi sistem
+        # (lihat screenshot 21 Des). Paksa halaman digambar ulang saat
+        # aplikasi kembali aktif supaya posisi bar bawah dihitung ulang
+        # dari inset sistem yang terbaru.
+        if e.state in (ft.AppLifecycleState.RESUME, ft.AppLifecycleState.SHOW, ft.AppLifecycleState.RESTART):
+            page.update()
+
+    page.on_app_lifecycle_state_change = _on_app_lifecycle
+
     page.add(safe_body)
     on_data_changed()
 

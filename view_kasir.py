@@ -6,7 +6,7 @@ import urllib.parse
 from datetime import datetime
 import flet as ft
 import database
-from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog, cetak_bt_langsung, cetak_bt_async
+from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog, tampilkan_peringatan, cetak_bt_langsung, cetak_bt_async
 
 
 def build_view_kasir(page: ft.Page, on_data_changed=None):
@@ -708,10 +708,10 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         total = hitung_total()
         bayar = parse_nominal(bayar_field.value)
         if bayar <= 0:
-            show_snack(page, "Masukkan nominal uang bayar berupa angka.", "#d9534f")
+            tampilkan_peringatan(page, "Uang Bayar Belum Diisi", "Silakan input uang bayar terlebih dahulu.")
             return
         if bayar < total:
-            show_snack(page, f"Uang bayar kurang Rp {total - bayar:,}.", "#d9534f")
+            tampilkan_peringatan(page, "Uang Bayar Kurang", f"Uang bayar kurang Rp {total - bayar:,} dari total Rp {total:,}.")
             return
 
         kembalian_est = bayar - total

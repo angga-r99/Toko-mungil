@@ -9,6 +9,7 @@ from utils import (
     show_snack,
     buka_dialog,
     tutup_dialog,
+    tampilkan_peringatan,
     get_storage_dir,
     tanya_izin_publik,
 )
@@ -515,7 +516,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
                 return
             qty = int(raw_qty)
             if qty > stok_lama:
-                show_snack(page, f"Melebihi stok saat ini ({stok_lama} {satuan}).", "#d9534f")
+                tampilkan_peringatan(page, "Jumlah Melebihi Stok", f"Jumlah write off ({qty} {satuan}) melebihi stok saat ini ({stok_lama} {satuan}).")
                 return
             if not alasan:
                 show_snack(page, "Alasan write off wajib diisi.", "#d9534f")

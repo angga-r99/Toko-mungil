@@ -50,6 +50,27 @@ def tutup_dialog(page: ft.Page, dlg: ft.AlertDialog):
     dlg.open = False
     page.update()
 
+
+def tampilkan_peringatan(page: ft.Page, judul: str, pesan: str):
+    # Pop-up peringatan modal dengan satu tombol OK. Dipakai untuk validasi
+    # yang wajib dibaca pengguna sebelum lanjut (mis. uang bayar belum diisi
+    # / kurang, jumlah write-off atau pecah ecer melebihi stok), supaya tidak
+    # terlewat seperti snackbar yang hilang sendiri.
+    dlg = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(judul),
+        content=ft.Text(pesan),
+        actions=[
+            ft.Button(
+                "OK",
+                bgcolor="#1F538D",
+                color=ft.Colors.WHITE,
+                on_click=lambda e: tutup_dialog(page, dlg),
+            ),
+        ],
+    )
+    buka_dialog(page, dlg)
+
 import os
 
 

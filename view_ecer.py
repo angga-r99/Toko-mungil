@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 import flet as ft
 import database
-from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog, get_storage_dir
+from utils import make_money_field, parse_nominal, show_snack, buka_dialog, tutup_dialog, tampilkan_peringatan, get_storage_dir
 
 
 def build_view_ecer(page: ft.Page, on_data_changed=None):
@@ -453,7 +453,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
                 return
             qty = int(raw_qty)
             if qty > stok_lama:
-                show_snack(page, f"Melebihi stok saat ini ({stok_lama} {satuan}).", "#d9534f")
+                tampilkan_peringatan(page, "Jumlah Melebihi Stok", f"Jumlah write off ({qty} {satuan}) melebihi stok saat ini ({stok_lama} {satuan}).")
                 return
             if not alasan:
                 show_snack(page, "Alasan write off wajib diisi.", "#d9534f")
@@ -577,7 +577,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
             jumlah_hasil = int(raw_hasil)
 
             if qty_pack > stok_induk:
-                show_snack(page, f"Stok '{nama_induk}' tidak cukup (sisa {stok_induk}).", "#d9534f")
+                tampilkan_peringatan(page, "Stok Induk Tidak Cukup", f"Jumlah pack yang dipecah ({qty_pack}) melebihi stok '{nama_induk}' (sisa {stok_induk}).")
                 return
 
             try:
