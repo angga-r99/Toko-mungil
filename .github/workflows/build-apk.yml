@@ -44,7 +44,7 @@ jobs:
 
       - name: Build Android APK (clean build)
         env:
-          FLET_ANDROID_SIGNING_KEY_STORE: upload-keystore.jks
+          FLET_ANDROID_SIGNING_KEY_STORE: ${{ github.workspace }}/upload-keystore.jks
           FLET_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           FLET_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
