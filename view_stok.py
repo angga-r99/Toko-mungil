@@ -22,7 +22,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
         border_radius=10,
         bgcolor=ft.Colors.WHITE,
     )
-    list_stok = ft.ListView(height=360, spacing=8)
+    list_stok = ft.Column(spacing=8)  # bukan ListView: scroll menyatu dengan halaman
 
     def notify_changed(refresh_ecer_too=False):
         refresh(refresh_ecer_too=refresh_ecer_too)
@@ -551,7 +551,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
     # 4. POP-UP RIWAYAT PRODUK (Pakai database.get_stock_logs)
     # =========================================================================
     def buka_riwayat_produk(prod_id, barcode, nama, satuan, h_beli, h_jual, stok):
-        riwayat_list = ft.ListView(height=280, spacing=6)
+        riwayat_list = ft.Column(spacing=6)  # bukan ListView: scroll menyatu dengan dialog
 
         try:
             rows = database.get_stock_logs(prod_id)
@@ -600,6 +600,7 @@ def build_view_stok(page: ft.Page, on_data_changed=None):
                 tight=True,
                 width=420,
                 spacing=8,
+                scroll=ft.ScrollMode.AUTO,
                 controls=[
                     ft.Text(
                         f"Barcode: {barcode or '-'}  |  Stok: {stok} {satuan}\n"

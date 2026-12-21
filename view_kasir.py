@@ -20,7 +20,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         bgcolor=ft.Colors.WHITE,
         expand=True,
     )
-    list_hasil = ft.ListView(height=180, spacing=6)
+    list_hasil = ft.Column(spacing=6)  # bukan ListView: scroll menyatu dengan halaman
 
     # =========================================================================
     # AUTOCOMPLETE PELANGGAN + TOMBOL TAMBAH PELANGGAN
@@ -34,7 +34,7 @@ def build_view_kasir(page: ft.Page, on_data_changed=None):
         dense=True,
         expand=True,
     )
-    customer_dropdown_list = ft.ListView(height=130, spacing=4)
+    customer_dropdown_list = ft.Column(spacing=4)  # bukan ListView: scroll menyatu dengan halaman
     customer_dropdown_box = ft.Container(
         visible=False,
         bgcolor=ft.Colors.WHITE,

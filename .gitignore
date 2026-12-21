@@ -1,0 +1,4 @@
+# Signing keystore - JANGAN PERNAH di-commit ke repo publik!
+upload-keystore.jks
+*.jks
+__pycache__/

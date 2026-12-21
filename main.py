@@ -67,7 +67,7 @@ def main(page: ft.Page):
             spacing=8,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
-                ft.Image(src="logo-wordmark-1baris.png", height=30),
+                ft.Image(src="logo-wordmark-1baris.png", height=25),
             ],
         ),
         bgcolor="#F4F6F9",

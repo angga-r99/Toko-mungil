@@ -13,7 +13,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
         border_radius=10,
         bgcolor=ft.Colors.WHITE,
     )
-    list_ecer = ft.ListView(expand=True, spacing=8)
+    list_ecer = ft.Column(spacing=8)  # bukan ListView: scroll menyatu dengan halaman
 
     def notify_changed():
         refresh()
@@ -627,7 +627,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
     # 4. POP-UP RIWAYAT PRODUK ECER
     # =========================================================================
     def buka_riwayat_ecer(prod_id, barcode, nama, satuan, h_beli, h_jual, stok):
-        riwayat_list = ft.ListView(height=280, spacing=6)
+        riwayat_list = ft.Column(spacing=6)  # bukan ListView: scroll menyatu dengan dialog
 
         try:
             rows = database.get_stock_logs(prod_id)
@@ -676,6 +676,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
                 tight=True,
                 width=420,
                 spacing=8,
+                scroll=ft.ScrollMode.AUTO,
                 controls=[
                     ft.Text(
                         f"Barcode: {barcode or '-'}  |  Stok: {stok} {satuan}\n"
@@ -913,6 +914,7 @@ def build_view_ecer(page: ft.Page, on_data_changed=None):
         content=ft.Column(
             spacing=8,
             expand=True,
+            scroll=ft.ScrollMode.AUTO,
             controls=[
                 ft.Row(
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
