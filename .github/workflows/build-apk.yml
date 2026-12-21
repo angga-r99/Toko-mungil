@@ -38,9 +38,18 @@ jobs:
             exit 1
           fi
 
-      - name: Build Android APK (clean build)
+      - name: Restore release keystore
         run: |
-          yes | flet build apk --verbose
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > upload-keystore.jks
+
+      - name: Build Android APK (clean build)
+        env:
+          FLET_ANDROID_SIGNING_KEY_STORE: upload-keystore.jks
+          FLET_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FLET_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          yes | flet build apk --build-number ${{ github.run_number }} --verbose
 
       - name: Rename APK to BukuTuku.apk
         run: |
