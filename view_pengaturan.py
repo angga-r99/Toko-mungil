@@ -904,6 +904,37 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                         ],
                     ),
                 ),
+                ft.Container(
+                    bgcolor=ft.Colors.WHITE,
+                    border_radius=12,
+                    padding=14,
+                    border=ft.Border.all(1, "#E2E8F0"),
+                    content=ft.Column(
+                        spacing=10,
+                        controls=[
+                            ft.Text("Tentang BukuTuku", size=15, weight=ft.FontWeight.BOLD, color="#1F538D"),
+                            ft.Text(
+                                "BukuTuku v0.1.0 \u2014 aplikasi kasir & stok untuk toko kelontong / UMKM. "
+                                "Gratis, bisa dipakai tanpa internet.",
+                                size=12,
+                                color="#495057",
+                            ),
+                            ft.Button(
+                                "Halaman Unduhan BukuTuku",
+                                icon=ft.Icons.OPEN_IN_NEW,
+                                bgcolor="#1F538D",
+                                color=ft.Colors.WHITE,
+                                expand=True,
+                                action=ft.OpenUrl("https://angga-r99.github.io/Toko-mungil/"),
+                            ),
+                            ft.Text(
+                                "angga-r99.github.io/Toko-mungil",
+                                size=12,
+                                color="#6c757d",
+                            ),
+                        ],
+                    ),
+                ),
                 ft.Button(
                     "Simpan Pengaturan",
                     icon=ft.Icons.SAVE,
