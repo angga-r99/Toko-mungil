@@ -397,7 +397,7 @@ def build_view_laporan(page: ft.Page, on_data_changed=None):
             ],
         ),
     )
-    list_laporan = ft.ListView(expand=True, spacing=6)
+    list_laporan = ft.Column(spacing=6)  # bukan ListView: scroll menyatu dengan halaman
 
     def _update_laba_card(total_rp: int, total_laba: int, op_expense: int, write_off: int):
         laba_bersih = total_laba - op_expense - write_off

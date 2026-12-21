@@ -28,7 +28,7 @@ def build_view_kas(page: ft.Page):
             ft.dropdown.Option("keluar"),
         ],
     )
-    list_kas = ft.ListView(expand=True, spacing=6)
+    list_kas = ft.Column(spacing=6)  # bukan ListView: scroll menyatu dengan halaman
 
     # =========================================================================
     # 0. POP-UP CETAK LAPORAN ARUS KAS (Harian / Bulanan / Rentang -> XLSX/PDF)
@@ -468,6 +468,7 @@ def build_view_kas(page: ft.Page):
         content=ft.Column(
             spacing=10,
             expand=True,
+            scroll=ft.ScrollMode.AUTO,
             controls=[
                 ft.Row(
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
