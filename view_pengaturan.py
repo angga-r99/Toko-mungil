@@ -925,10 +925,10 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                                 bgcolor="#1F538D",
                                 color=ft.Colors.WHITE,
                                 expand=True,
-                                action=ft.OpenUrl("https://angga-r99.github.io/Toko-mungil/"),
+                                action=ft.OpenUrl("https://angga-r99.github.io/bukutuku/"),
                             ),
                             ft.Text(
-                                "angga-r99.github.io/Toko-mungil",
+                                "angga-r99.github.io/bukutuku",
                                 size=12,
                                 color="#6c757d",
                             ),
