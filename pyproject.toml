@@ -1,6 +1,6 @@
 [project]
 name = "Toko-mungil"
-version = "0.1.0"
+version = "0.1.2"
 description = "BukuTuku — kasir dan pembukuan toko kecil"
 requires-python = ">=3.12"
 dependencies = [

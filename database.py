@@ -579,7 +579,7 @@ def save_transaction(cart_items, total_belanja, bayar, customer_id=None):
         conn.close()
 
 
-def get_transactions(status_filter="Semua", keyword="", sort_by="Terbaru"):
+def get_transactions(status_filter="Semua", keyword="", sort_by="Terbaru", tgl_awal=None, tgl_akhir=None):
     conn = get_connection()
     cur = conn.cursor()
 
@@ -596,6 +596,10 @@ def get_transactions(status_filter="Semua", keyword="", sort_by="Terbaru"):
             "(no_struk LIKE ? OR tanggal LIKE ? OR COALESCE(keterangan_batal, '') LIKE ?)"
         )
         params.extend([pola, pola, pola])
+
+    if tgl_awal and tgl_akhir:
+        conditions.append("substr(tanggal, 1, 10) BETWEEN ? AND ?")
+        params.extend([tgl_awal, tgl_akhir])
 
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 

@@ -5,7 +5,7 @@ from view_stok import build_view_stok
 from view_kas import build_view_kas
 from view_laporan import build_view_laporan
 from view_pelanggan import build_view_pelanggan
-from view_pengaturan import build_view_pengaturan
+from view_pengaturan import build_view_pengaturan, cek_pembaruan_otomatis
 
 APP_NAME = "BukuTuku"
 def _unpack_view(builder_result):
@@ -141,6 +141,12 @@ def main(page: ft.Page):
 
     page.add(safe_body)
     on_data_changed()
+
+    # Cek pembaruan mingguan (diam bila tidak ada update / tidak ada internet).
+    try:
+        cek_pembaruan_otomatis(page)
+    except Exception:
+        pass
 
 
 ft.run(main, assets_dir="assets")

@@ -1,6 +1,16 @@
 import flet as ft
 
 
+# Satu-satunya sumber kebenaran nomor versi aplikasi. Dipakai kartu Tentang
+# dan perbandingan saat cek pembaruan — jangan hardcode versi di tempat lain.
+VERSI_APLIKASI = "0.1.2"
+
+# Alamat rilis terbaru (API GitHub, hanya rilis yang sudah dipublish) dan
+# halaman unduhan BukuTuku.
+URL_RILIS_TERBARU_API = "https://api.github.com/repos/angga-r99/bukutuku/releases/latest"
+URL_HALAMAN_UNDUHAN = "https://angga-r99.github.io/bukutuku/"
+
+
 def format_ribuan_on_change(e: ft.ControlEvent):
     """Memformat angka di TextField menjadi ada tanda koma (,) setiap 3 digit (ribuan)."""
     raw = e.control.value or ""
@@ -70,6 +80,50 @@ def tampilkan_peringatan(page: ft.Page, judul: str, pesan: str):
         ],
     )
     buka_dialog(page, dlg)
+
+
+def bandingkan_versi(a: str, b: str) -> int:
+    """Bandingkan dua nomor versi (boleh berawalan 'v', mis. 'v0.1.2').
+
+    Mengembalikan 1 bila a > b, -1 bila a < b, 0 bila sama. Perbandingan
+    numerik per segmen (0.1.2 > 0.1.1); segmen non-angka diabaikan.
+    """
+    def _segmen(v):
+        v = (v or "").strip().lstrip("vV")
+        out = []
+        for bagian in v.split("."):
+            angka = "".join(ch for ch in bagian if ch.isdigit())
+            out.append(int(angka) if angka else 0)
+        return out
+
+    sa, sb = _segmen(a), _segmen(b)
+    n = max(len(sa), len(sb))
+    sa += [0] * (n - len(sa))
+    sb += [0] * (n - len(sb))
+    return (sa > sb) - (sa < sb)
+
+
+def ambil_tag_rilis_terbaru(timeout=8):
+    """Ambil tag_name rilis terbaru dari GitHub API (hanya rilis publish).
+
+    Mengembalikan tag (mis. 'v0.1.2') atau None bila tidak ada internet /
+    error. Timeout singkat supaya UI tidak menunggu lama.
+    """
+    try:
+        import json
+        import urllib.request
+
+        req = urllib.request.Request(
+            URL_RILIS_TERBARU_API,
+            headers={"User-Agent": "BukuTuku", "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        tag = (data.get("tag_name") or "").strip()
+        return tag or None
+    except Exception:
+        return None
+
 
 import os
 

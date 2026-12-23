@@ -1,10 +1,10 @@
 import calendar
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 import flet as ft
 import database
-from utils import show_snack, buka_dialog, tutup_dialog, get_storage_dir, tanya_izin_publik
+from utils import show_snack, buka_dialog, tutup_dialog, get_storage_dir, tanya_izin_publik, tampilkan_peringatan
 
 
 def build_view_riwayat(page: ft.Page, on_data_changed=None):
@@ -25,6 +25,26 @@ def build_view_riwayat(page: ft.Page, on_data_changed=None):
             ft.dropdown.Option("DIBATALKAN"),
         ],
     )
+    # Filter rentang tanggal: default kemarin s/d hari ini.
+    _hari_ini = datetime.now().date()
+    _kemarin = _hari_ini - timedelta(days=1)
+    TGL_AWAL_DEFAULT = _kemarin.strftime("%Y-%m-%d")
+    TGL_AKHIR_DEFAULT = _hari_ini.strftime("%Y-%m-%d")
+    f_tgl_awal = ft.TextField(
+        label="Dari (YYYY-MM-DD)",
+        value=TGL_AWAL_DEFAULT,
+        border_radius=10,
+        bgcolor=ft.Colors.WHITE,
+        expand=True,
+    )
+    f_tgl_akhir = ft.TextField(
+        label="Sampai (YYYY-MM-DD)",
+        value=TGL_AKHIR_DEFAULT,
+        border_radius=10,
+        bgcolor=ft.Colors.WHITE,
+        expand=True,
+    )
+    filter_tanggal = {"aktif": True}
     list_riwayat = ft.ListView(expand=True, spacing=8)
 
     def notify_changed():
@@ -619,7 +639,38 @@ def build_view_riwayat(page: ft.Page, on_data_changed=None):
     def refresh(e=None):
         kw = (riwayat_cari.value or "").strip()
         sf = dd_filter_status.value or "Semua"
-        rows = database.get_transactions(status_filter=sf, keyword=kw, sort_by="Terbaru")
+        if filter_tanggal["aktif"]:
+            s = (f_tgl_awal.value or "").strip()
+            en = (f_tgl_akhir.value or "").strip()
+            # Validasi hanya saat kedua field sudah terisi lengkap (10 karakter):
+            # saat pengguna masih mengetik, jangan munculkan popup.
+            if len(s) == 10 and len(en) == 10:
+                try:
+                    datetime.strptime(s, "%Y-%m-%d")
+                    datetime.strptime(en, "%Y-%m-%d")
+                    if s > en:
+                        raise ValueError("Tanggal awal tidak boleh melebihi tanggal akhir.")
+                except ValueError as ex:
+                    tampilkan_peringatan(
+                        page,
+                        "Tanggal tidak valid",
+                        f"Format tanggal salah: {ex}\nRentang dikembalikan ke kemarin s/d hari ini.",
+                    )
+                    f_tgl_awal.value = TGL_AWAL_DEFAULT
+                    f_tgl_akhir.value = TGL_AKHIR_DEFAULT
+                    s, en = TGL_AWAL_DEFAULT, TGL_AKHIR_DEFAULT
+            elif not s or not en:
+                # Field masih kosong (mis. sedang dihapus pengguna): pakai
+                # rentang default, jangan diam-diam menampilkan semua riwayat.
+                s, en = TGL_AWAL_DEFAULT, TGL_AKHIR_DEFAULT
+            else:
+                # Masih mengetik (kurang dari 10 karakter): jangan ubah daftar.
+                return
+            rows = database.get_transactions(
+                status_filter=sf, keyword=kw, sort_by="Terbaru", tgl_awal=s, tgl_akhir=en
+            )
+        else:
+            rows = database.get_transactions(status_filter=sf, keyword=kw, sort_by="Terbaru")
         list_riwayat.controls.clear()
 
         if not rows:
@@ -663,8 +714,18 @@ def build_view_riwayat(page: ft.Page, on_data_changed=None):
                 )
         page.update()
 
+    def hapus_filter_tanggal(e):
+        filter_tanggal["aktif"] = False
+        refresh()
+
+    def ubah_tanggal(e):
+        filter_tanggal["aktif"] = True
+        refresh()
+
     riwayat_cari.on_change = refresh
     dd_filter_status.on_change = refresh
+    f_tgl_awal.on_change = ubah_tanggal
+    f_tgl_akhir.on_change = ubah_tanggal
 
     view = ft.Container(
         padding=12,
@@ -687,6 +748,18 @@ def build_view_riwayat(page: ft.Page, on_data_changed=None):
                 ft.Row(
                     spacing=8,
                     controls=[riwayat_cari, dd_filter_status],
+                ),
+                ft.Row(
+                    spacing=8,
+                    controls=[
+                        f_tgl_awal,
+                        f_tgl_akhir,
+                        ft.OutlinedButton(
+                            "Semua",
+                            tooltip="Tampilkan seluruh riwayat tanpa filter tanggal",
+                            on_click=hapus_filter_tanggal,
+                        ),
+                    ],
                 ),
                 list_riwayat,
             ],

@@ -3,7 +3,7 @@ import socket
 from datetime import datetime
 import flet as ft
 import database
-from utils import show_snack, cetak_bt_async, get_storage_dir, buka_dialog, tutup_dialog, ada_izin_semua_file, buka_pengaturan_akses_file, tanya_izin_publik
+from utils import show_snack, cetak_bt_async, get_storage_dir, buka_dialog, tutup_dialog, ada_izin_semua_file, buka_pengaturan_akses_file, tanya_izin_publik, tampilkan_peringatan, VERSI_APLIKASI, bandingkan_versi, ambil_tag_rilis_terbaru, URL_HALAMAN_UNDUHAN
 
 
 def _get_setting(key: str, default: str = "") -> str:
@@ -112,6 +112,91 @@ def _test_print_payload(mode: str, mac: str, name: str, ip: str, port: int, pape
         return False, "Test print USB belum didukung pada build APK Flet ini."
 
     return False, "Mode printer belum didukung pada build ini."
+
+
+def _popup_update_tersedia(page: ft.Page, tag: str):
+    """Popup 'pembaruan tersedia' yang mudah ditutup: tombol Tutup yang jelas
+    dan tombol Unduh yang membuka halaman unduhan."""
+    dlg = ft.AlertDialog(
+        modal=True,
+        title=ft.Text("Pembaruan tersedia"),
+        content=ft.Text(
+            f"BukuTuku {tag} sudah tersedia. Versi terpasang: v{VERSI_APLIKASI}.\n\n"
+            "Unduh versi terbaru dari halaman unduhan."
+        ),
+        actions=[
+            ft.TextButton("Tutup", on_click=lambda e: tutup_dialog(page, dlg)),
+            ft.Button(
+                "Unduh",
+                bgcolor="#1F538D",
+                color=ft.Colors.WHITE,
+                action=ft.OpenUrl(URL_HALAMAN_UNDUHAN),
+                on_click=lambda e: tutup_dialog(page, dlg),
+            ),
+        ],
+    )
+    buka_dialog(page, dlg)
+
+
+def _periksa_pembaruan_manual(page: ft.Page):
+    """Cek pembaruan dari tombol di Pengaturan (manual): selalu beri kabar."""
+    def _kerja():
+        tag = ambil_tag_rilis_terbaru(timeout=8)
+        if tag is None:
+            tampilkan_peringatan(
+                page,
+                "Tidak dapat memeriksa pembaruan",
+                "Periksa koneksi internet lalu coba lagi.",
+            )
+            return
+        if bandingkan_versi(tag, VERSI_APLIKASI) > 0:
+            _popup_update_tersedia(page, tag)
+        else:
+            tampilkan_peringatan(
+                page,
+                "Sudah versi terbaru",
+                f"Aplikasi sudah memakai versi terbaru (v{VERSI_APLIKASI}).",
+            )
+
+    try:
+        page.run_thread(_kerja)
+    except Exception:
+        _kerja()
+
+
+def cek_pembaruan_otomatis(page: ft.Page):
+    """Cek pembaruan mingguan saat aplikasi dibuka. Diam bila tidak ada update.
+
+    Hanya berjalan bila sudah >=7 hari sejak cek terakhir yang BERHASIL dan
+    hanya bila ada internet. Dijalankan di thread latar agar UI tidak membeku.
+    """
+    try:
+        terakhir = (database.get_setting("terakhir_cek_pembaruan", "") or "").strip()
+        if terakhir:
+            try:
+                tgl_terakhir = datetime.strptime(terakhir, "%Y-%m-%d").date()
+                if (datetime.now().date() - tgl_terakhir).days < 7:
+                    return
+            except ValueError:
+                pass
+    except Exception:
+        return
+
+    def _kerja():
+        tag = ambil_tag_rilis_terbaru(timeout=8)
+        if tag is None:
+            return  # gagal (mis. tidak ada internet): diam, coba lagi di peluncuran berikut
+        try:
+            database.set_setting("terakhir_cek_pembaruan", datetime.now().strftime("%Y-%m-%d"))
+        except Exception:
+            pass
+        if bandingkan_versi(tag, VERSI_APLIKASI) > 0:
+            _popup_update_tersedia(page, tag)
+
+    try:
+        page.run_thread(_kerja)
+    except Exception:
+        _kerja()
 
 
 def build_view_pengaturan(page: ft.Page, on_data_changed=None):
@@ -914,7 +999,7 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                         controls=[
                             ft.Text("Tentang BukuTuku", size=15, weight=ft.FontWeight.BOLD, color="#1F538D"),
                             ft.Text(
-                                "BukuTuku v0.1.0 \u2014 aplikasi kasir & stok untuk toko kelontong / UMKM. "
+                                f"BukuTuku v{VERSI_APLIKASI} \u2014 aplikasi kasir & stok untuk toko kelontong / UMKM. "
                                 "Gratis, bisa dipakai tanpa internet.",
                                 size=12,
                                 color="#495057",
@@ -931,6 +1016,15 @@ def build_view_pengaturan(page: ft.Page, on_data_changed=None):
                                 "angga-r99.github.io/bukutuku",
                                 size=12,
                                 color="#6c757d",
+                            ),
+                            ft.Button(
+                                "Periksa Pembaruan",
+                                icon=ft.Icons.SYSTEM_UPDATE,
+                                bgcolor=ft.Colors.WHITE,
+                                color="#1F538D",
+                                style=ft.ButtonStyle(side=ft.BorderSide(1, "#1F538D")),
+                                expand=True,
+                                on_click=lambda e: _periksa_pembaruan_manual(page),
                             ),
                         ],
                     ),
