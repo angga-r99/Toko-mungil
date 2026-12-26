@@ -83,8 +83,12 @@ jobs:
             "$APK"
           "$APKSIGNER" verify "$APK"
 
+      # Perhatian: langkah `uses` TIDAK memakai defaults.run.working-directory,
+      # jadi path di sini relatif terhadap root repo (bukan folder rust/).
+      # Salah path = upload sukses tanpa file (if-no-files-found default
+      # "warn") — itu yang terjadi di run #10/#11, 26 Des 2026.
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: bukutuku-rust-apk
-          path: target/release/apk/*.apk
+          path: rust/target/release/apk/*.apk
