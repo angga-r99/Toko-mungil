@@ -9,6 +9,13 @@ license = "MIT"
 name = "bukutuku"
 path = "src/main.rs"
 
+# Android: cargo-apk2 membangun crate sebagai pustaka dinamis (cdylib)
+# yang dimuat NativeActivity. Tanpa [lib] ini, cargo-apk2 berhenti
+# dengan "Bin is not compatible with Cdylib" (run #4, 26 Des 2026).
+[lib]
+crate-type = ["cdylib"]
+path = "src/main.rs"
+
 [dependencies]
 slint = "1.18"
 rusqlite = { version = "0.41", features = ["bundled"] }
