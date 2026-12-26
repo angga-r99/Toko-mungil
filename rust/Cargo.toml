@@ -17,7 +17,16 @@ crate-type = ["cdylib"]
 path = "src/main.rs"
 
 [dependencies]
-slint = "1.18"
+# Fitur backend-android-activity-06 wajib aktif supaya modul `slint::android`
+# (android_main) tersedia — modul itu hanya dikompilasi bila salah satu
+# fitur backend-android-activity-0x aktif (run #6, 26 Des 2026).
+slint = { version = "1.18", features = ["backend-android-activity-06"] }
+# i-slint-core langsung: fitur image-decoders wajib aktif supaya kode yang
+# dihasilkan slint-build (load_image_from_embedded_data untuk ikon SVG
+# widget standar) bisa dikompilasi. Di desktop fitur ini aktif lewat
+# renderer (femtovg/skia), tapi backend Android tidak mengaktifkannya
+# (run #6, 26 Des 2026).
+i-slint-core = { version = "1.19", features = ["image-decoders"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
