@@ -2,5 +2,3 @@
 upload-keystore.jks
 *.jks
 __pycache__/
-# Rust build artifacts
-rust/target/
