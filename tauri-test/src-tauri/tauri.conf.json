@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "BukuTuku Test",
   "version": "0.1.0",
-  "identifier": "com.flet.toko_mungil_tauri",
+  "identifier": "com.bukutuku.tauritest",
   "build": {
     "frontendDist": "../src"
   },
