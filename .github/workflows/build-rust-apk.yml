@@ -48,17 +48,40 @@ jobs:
       # (Android menolak update bila tanda tangannya beda).
       # cargo-apk2 butuh keystore rilis: tanpa ini build gagal dengan
       # "Configure a release keystore" (run #8, 26 Des 2026).
-      # Penandatanganan hanya memakai password keystore (apksigner
-      # memakai password itu juga untuk kunci bila password kunci tidak
-      # disebut) — jadi langkah ini berhasil bila kedua password sama.
+      # Catatan: password kunci di keystore ini BERBEDA dengan password
+      # keystore (run #9 membuktikannya: apksigner meminta password kunci
+      # secara terpisah) — karena itu penandatanganan dilakukan sendiri
+      # di langkah berikut, bukan oleh cargo-apk2.
       - name: Decode keystore (sama seperti versi Flet)
         run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
 
-      - name: Build APK (release, signed)
+      # cargo-apk2 hanya meneruskan password keystore ke apksigner;
+      # password kunci (berbeda) tidak ikut diteruskan, jadi
+      # penandatanganan oleh cargo-apk2 gagal: apksigner meminta password
+      # kunci dari stdin yang tertutup (run #9, 26 Des 2026).
+      # Solusi: biarkan langkah build berjalan sampai APK jadi (tanda
+      # tangan oleh cargo-apk2 akan gagal — lanjutkan saja), lalu
+      # tandatangani sendiri dengan apksigner memakai ketiga nilai dari
+      # secrets (keystore, alias, password kunci).
+      - name: Build APK (release, unsigned)
         env:
           CARGO_APK_RELEASE_KEYSTORE: ${{ github.workspace }}/rust/keystore.jks
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: cargo apk2 build --release
+        continue-on-error: true
+
+      - name: Sign APK dengan apksigner
+        run: |
+          APK="target/release/apk/bukutuku.apk"
+          [ -f "$APK" ] || { echo "APK tidak ada — build gagal sebelum tahap tanda tangan"; exit 1; }
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          [ -x "$APKSIGNER" ] || APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" sign --ks keystore.jks \
+            --ks-pass "pass:${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
+            --ks-key-alias "${{ secrets.ANDROID_KEY_ALIAS }}" \
+            --key-pass "pass:${{ secrets.ANDROID_KEY_PASSWORD }}" \
+            "$APK"
+          "$APKSIGNER" verify "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
