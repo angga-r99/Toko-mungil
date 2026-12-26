@@ -1,0 +1,51 @@
+name: Build Rust APK (Slint)
+
+# Membangun APK Android dari kode Rust (folder rust/).
+# Berjalan hanya saat ada perubahan di rust/ atau di workflow ini,
+# supaya tidak dobel dengan workflow build-apk.yml versi Flet.
+on:
+  push:
+    paths:
+      - "rust/**"
+      - ".github/workflows/build-rust-apk.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/build-rust-apk.yml"
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust + target Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK + platform
+        run: |
+          sdkmanager "ndk;26.3.11579264" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+
+      - name: Install cargo-apk2
+        run: cargo install cargo-apk2
+
+      # APK rilis TANPA tanda tangan dulu — membuktikan build jalan.
+      # Langkah berikutnya: tandatangani dengan keystore yang sama seperti
+      # versi Flet (secrets ANDROID_KEYSTORE_BASE64 dkk. sudah ada di repo).
+      - name: Build APK (release, unsigned)
+        run: cargo apk build --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bukutuku-rust-apk
+          path: target/release/apk/*.apk
