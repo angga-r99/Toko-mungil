@@ -1,0 +1,73 @@
+name: Build Tauri Test APK
+
+# Membangun APK Android dari aplikasi tes minimal Tauri (folder tauri-test/).
+# Hanya halaman "Hello BukuTuku" — tanpa database dan tanpa fitur lain.
+# Berjalan hanya saat ada perubahan di tauri-test/ atau di workflow ini.
+# Proyek Android (gen/) dan ikon dibuat di CI, bukan di-commit.
+on:
+  push:
+    paths:
+      - "tauri-test/**"
+      - ".github/workflows/build-tauri-test-apk.yml"
+  pull_request:
+    paths:
+      - "tauri-test/**"
+      - ".github/workflows/build-tauri-test-apk.yml"
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tauri-test/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust + target Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Runner GitHub sudah membawa Android SDK terpasang.
+      # Jangan pakai android-actions/setup-android: paket `tools`
+      # sudah tidak ada lagi sehingga langkah itu selalu gagal.
+      # NDK r30 (bukan 26): dipakai di workflow Rust sebelumnya dan
+      # terbukti terpasang dengan baik di CI.
+      - name: Install Android NDK r30 + platform
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+          "$SDKMANAGER" "ndk;30.0.16248370" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2.0"
+
+      # Ikon dari logo BukuTuku yang sudah ada di repo (assets/icon.png).
+      # Dibuat di sini supaya tidak perlu meng-commit file PNG hasil
+      # generate (src-tauri/icons/).
+      - name: Generate icons dari logo BukuTuku
+        run: cargo tauri icon ../../assets/icon.png
+
+      # Proyek Android (src-tauri/gen/) dibuat di sini, bukan di-commit.
+      - name: Init Android project
+        run: cargo tauri android init
+
+      # APK debug (ditandatangani kunci debug oleh Gradle) — cukup
+      # untuk tes di HP, tidak butuh keystore rilis.
+      - name: Build debug APK
+        run: cargo tauri android build --apk --debug
+
+      # Perhatian: langkah `uses` TIDAK memakai defaults.run.working-directory,
+      # jadi path di sini relatif terhadap root repo (bukan folder src-tauri/).
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bukutuku-tauri-test-apk
+          path: tauri-test/src-tauri/gen/android/app/build/outputs/apk/debug/app-debug.apk
