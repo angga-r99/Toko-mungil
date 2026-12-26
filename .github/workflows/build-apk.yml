@@ -5,6 +5,12 @@ on:
   push:
     branches:
       - main
+    paths:
+      - '**.py'
+      - 'pyproject.toml'
+      - 'requirements.txt'
+      - 'assets/**'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
@@ -60,5 +66,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BukuTuku-android-apk
-          path: build/apk/*.apk
-          if-no-files-found: error
+          path: build/apk/BukuTuku.apk
