@@ -307,6 +307,7 @@ fn run(conn: Connection) {
     window.run().unwrap();
 }
 
+#[allow(dead_code)] // di target lib (Android/cdylib) main tidak dipanggil
 fn main() {
     let conn = db::open_and_init(&db::default_db_path()).expect("gagal membuka database");
     run(conn);
