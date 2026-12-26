@@ -29,9 +29,12 @@ Dengan memisahkan logika inti ke crate Rust murni (`bukutuku-core`) terlebih dah
   - `report.rs`: Perhitungan laporan laba-rugi (omzet, HPP, laba kotor, biaya operasional,
     write-off, laba bersih, margin kotor/bersih).
   - `tests/parity.rs`: Pengujian integrasi untuk seluruh alur utama & migrasi DB lama.
-- [ ] **Tahap 2 — Fitur I/O & Ekspor**
-  - Ekspor Excel (`.xlsx` via `rust_xlsxwriter`) & PDF (`printpdf` / HTML-to-PDF bila memakai Tauri).
-  - Klien cetak TCP thermal (`std::net::TcpStream`) & cek pembaruan GitHub Releases API (`reqwest`/`ureq`).
+- [x] **Tahap 2 — `bukutuku-io` (Selesai)**
+  - `excel.rs`: Ekspor `.xlsx` (`rust_xlsxwriter`, header `#1F538D`, lebar kolom otomatis) untuk 5 laporan: Penjualan & Laba, Stok Reguler, Stok Ecer, Arus Kas, dan Riwayat Transaksi.
+  - `pdf.rs`: Generator PDF 1.4 A4 landscape murni Rust (tanpa dependensi C/font eksternal) dengan pagination otomatis & header tabel berulang untuk kelima laporan yang sama.
+  - `printer.rs`: Klien cetak thermal raw ESC/POS via TCP/Wi-Fi (`IP:Port`, default `9100`, timeout 3 detik) + test print.
+  - `updater.rs`: Cek pembaruan GitHub Releases API (`ureq` + `rustls`, tanpa OpenSSL) dengan throttle otomatis 7 hari berbasis tabel `settings`.
+  - `tests/io_tests.rs`: Pengujian 5 file `.xlsx`, 5 file `.pdf`, pagination multi-halaman, loopback mock thermal printer TCP, dan parser/jadwal updater.
 - [ ] **Tahap 3 — Pilihan & Prototipe UI**
   - Menghubungkan `bukutuku-core` ke framework UI pilihan (rekomendasi: **Tauri 2** untuk
     build Android paling mulus, atau **Slint** dengan renderer `software`/`femtovg`).

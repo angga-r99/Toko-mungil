@@ -1,0 +1,15 @@
+[package]
+name = "bukutuku-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Excel/PDF exporters, TCP thermal printer client, and GitHub release updater for BukuTuku"
+
+[dependencies]
+bukutuku-core = { path = "../bukutuku-core" }
+chrono.workspace = true
+thiserror.workspace = true
+rust_xlsxwriter = "0.79"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }
