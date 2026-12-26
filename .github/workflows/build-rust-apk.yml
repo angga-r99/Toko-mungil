@@ -47,7 +47,7 @@ jobs:
       # Langkah berikutnya: tandatangani dengan keystore yang sama seperti
       # versi Flet (secrets ANDROID_KEYSTORE_BASE64 dkk. sudah ada di repo).
       - name: Build APK (release, unsigned)
-        run: cargo apk build --release
+        run: cargo apk2 build --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
