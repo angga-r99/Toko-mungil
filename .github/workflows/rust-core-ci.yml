@@ -1,0 +1,98 @@
+name: Rust Core CI (bukutuku-core)
+
+# Menjalankan build, lint, test, dan uji kompatibilitas SQLite Python <-> Rust
+# khusus untuk folder rust/ agar tidak bentrok dengan build-apk.yml (Flet).
+on:
+  push:
+    branches:
+      - feat/rust-migration
+      - main
+    paths:
+      - "rust/**"
+      - "database.py"
+      - ".github/workflows/rust-core-ci.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "database.py"
+      - ".github/workflows/rust-core-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-core:
+    name: Build & Test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Check formatting (informational)
+        run: cargo fmt --all -- --check
+        continue-on-error: true
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit & integration tests
+        run: cargo test --workspace --verbose
+
+      - name: Set up Python for DB parity check
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate seed DB using Python database.py
+        working-directory: ${{ github.workspace }}
+        run: |
+          python - <<'PY'
+          import os, sqlite3
+          import database
+
+          path = os.path.join(os.environ["RUNNER_TEMP"], "python_seed.db")
+          if os.path.exists(path):
+              os.remove(path)
+          database.DB_NAME = path
+          database.init_db()
+          database.add_new_product("PY-001", "Buku Python", "pcs", 4000, 6000, 12)
+          database.add_customer("Ani", "0812345678")
+          database.set_setting("store_name", "TOKO UJI")
+          conn = sqlite3.connect(path)
+          tables = sorted(
+              r[0]
+              for r in conn.execute(
+                  "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+              )
+          )
+          conn.close()
+          print("Python DB tables:", tables)
+          assert tables == [
+              "cash_flow",
+              "customers",
+              "products",
+              "settings",
+              "stock_logs",
+              "transaction_items",
+              "transactions",
+          ]
+          PY
+
+      - name: Verify Rust reads & writes Python-created DB
+        env:
+          BUKUTUKU_PYTHON_DB: ${{ runner.temp }}/python_seed.db
+        run: cargo test -p bukutuku-core --test parity python_created_db_round_trip -- --nocapture

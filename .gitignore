@@ -2,3 +2,5 @@
 upload-keystore.jks
 *.jks
 __pycache__/
+rust/target/
+*.db
