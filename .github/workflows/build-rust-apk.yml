@@ -43,10 +43,21 @@ jobs:
       - name: Install cargo-apk2
         run: cargo install cargo-apk2
 
-      # APK rilis TANPA tanda tangan dulu — membuktikan build jalan.
-      # Langkah berikutnya: tandatangani dengan keystore yang sama seperti
-      # versi Flet (secrets ANDROID_KEYSTORE_BASE64 dkk. sudah ada di repo).
-      - name: Build APK (release, unsigned)
+      # Keystore yang SAMA dengan versi Flet — wajib, supaya APK Rust
+      # bisa menimpa aplikasi Flet yang sudah terpasang di HP toko
+      # (Android menolak update bila tanda tangannya beda).
+      # cargo-apk2 butuh keystore rilis: tanpa ini build gagal dengan
+      # "Configure a release keystore" (run #8, 26 Des 2026).
+      # Penandatanganan hanya memakai password keystore (apksigner
+      # memakai password itu juga untuk kunci bila password kunci tidak
+      # disebut) — jadi langkah ini berhasil bila kedua password sama.
+      - name: Decode keystore (sama seperti versi Flet)
+        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
+
+      - name: Build APK (release, signed)
+        env:
+          CARGO_APK_RELEASE_KEYSTORE: ${{ github.workspace }}/rust/keystore.jks
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: cargo apk2 build --release
 
       - name: Upload APK
