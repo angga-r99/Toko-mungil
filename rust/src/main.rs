@@ -307,6 +307,10 @@ fn run(conn: Connection) {
     window.run().unwrap();
 }
 
+/// Titik masuk desktop. Di Android, yang dipakai adalah `android_main`
+/// di bawah; `main` tidak dikompilasi untuk target Android supaya build
+/// cdylib tidak membawa dua titik masuk.
+#[cfg(not(target_os = "android"))]
 fn main() {
     let conn = db::open_and_init(&db::default_db_path()).expect("gagal membuka database");
     run(conn);
